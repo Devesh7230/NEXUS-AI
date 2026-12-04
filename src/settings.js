@@ -78,6 +78,7 @@ async function act(control, action) {
 
 function showLogin(setup) {
   showActiveProject(null);
+  window.dispatchEvent(new Event('chat:auth-changed'));
   renderVersion++;
   setupRequired = setup;
   workspace.hidden = true;
@@ -107,6 +108,7 @@ async function openSettings(page) {
 
 async function showWorkspace() {
   if (!dialog.open) return;
+  window.dispatchEvent(new Event('chat:auth-changed'));
   login.reset();
   login.hidden = true;
   workspace.hidden = false;

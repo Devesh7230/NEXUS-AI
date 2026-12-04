@@ -925,6 +925,12 @@
       </header>
 
       <form class="composer glass" id="composerForm">
+        <div id="savedChatControls" class="saved-chat-controls" hidden>
+          <select id="conversationPicker" aria-label="Conversation"></select>
+          <button type="button" id="newConversation">New conversation</button>
+          <button type="button" id="olderMessages" hidden>Load older messages</button>
+          <button type="button" id="inspectProject" title="Allow relevant project excerpts to be sent to NVIDIA for this turn" disabled>Inspect project with NVIDIA</button>
+        </div>
         <p id="chatProjectContext" class="chat-project-context" hidden></p>
         <section id="chatTranscript" aria-label="Conversation" tabindex="0" hidden></section>
         <p id="chatStatus" role="status" hidden></p>
@@ -1075,7 +1081,7 @@
         function syncComposerHeight() {
           composerInput.style.height = 'auto';
           composerInput.style.height = Math.min(200, composerInput.scrollHeight) + 'px';
-          sendBtn.disabled = composerInput.value.trim().length === 0;
+          sendBtn.disabled = composerInput.value.trim().length === 0 || composerForm.dataset.busy === 'true';
         }
 
         composerInput.addEventListener('input', syncComposerHeight);

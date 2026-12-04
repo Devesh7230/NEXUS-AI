@@ -34,3 +34,9 @@ Phase 2 established the shared backend service and persistence. Phase 4 surfaces
 - Protect all project APIs with the existing loopback administrator session and origin checks. Resolve paths on the backend, reject traversal and protected directories, exclude symlinks, junctions and multiply linked files, and revalidate directory and file identity. Serve plain text and never execute project files.
 - Load explorer branches on demand. Apply a central list of protected and generated paths and supported root and nested `.gitignore` patterns. Bound scanning, text decoding and content search, and report unavailable projects and incomplete results.
 - Phase 5 is read-only for project directories. Coding-agent actions, terminal access, and project memory belong to later phases.
+
+## Saved conversations and Phase 6 read-only inspection
+
+- Signed-in administrators can create and switch between conversations. Store prompts and replies in the existing local SQLite database and restore the selected conversation after refresh. Keep ordinary model context bounded and isolated by conversation. Signed-out chat remains temporary.
+- Provide a separate **Inspect project with NVIDIA** action. It authorizes only that turn to use the backend-resolved active project. Offer read-only directory listing, recursive counting, search, and bounded text excerpts through the existing Phase 5 filesystem service. A count is exact only when the permitted scan completes.
+- Send tool results to NVIDIA only during that authorized inspection. Preserve the inspection prompt and visible reply in the selected conversation while keeping inspection turns out of ordinary model context. Filesystem writes, command execution, and long-term memory are outside this increment.

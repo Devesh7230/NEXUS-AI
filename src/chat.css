@@ -19,3 +19,22 @@
 #chatStatus {
   margin: 0;
 }
+
+.saved-chat-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.saved-chat-controls[hidden] { display: none; }
+
+.saved-chat-controls :is(button, select) {
+  color: inherit;
+  background: #282b33;
+  border: 1px solid #555a66;
+  border-radius: 8px;
+  padding: 5px 8px;
+  max-width: 100%;
+}
+
+.saved-chat-controls :disabled { opacity: 0.55; }

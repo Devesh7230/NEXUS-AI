@@ -6,7 +6,7 @@ import {projectRoutes} from './projects.mjs';
 
 const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-export function settingsApi(db, registry, {models, secrets}, now, operations, projects) {
+export function settingsApi(db, registry, {models, secrets}, now, operations, projects, conversations) {
   const api = express.Router();
   const log = db.prepare('INSERT INTO administrator_audit (action, target, details) VALUES (?, ?, ?)');
   const audit = (action, target = null, details = null) =>
@@ -19,7 +19,9 @@ export function settingsApi(db, registry, {models, secrets}, now, operations, pr
       return res.status(415).json({error: 'Administrator requests must use JSON.'});
     }
     next();
-  }, express.json({limit: '8kb'}));
+  });
+  if (conversations) api.use('/conversations', auth.requireAdmin, express.json({limit: '128kb'}), conversations);
+  api.use(express.json({limit: '8kb'}));
   api.get('/status', auth.status);
   api.post('/setup', asyncHandler(auth.setup));
   api.post('/login', asyncHandler(auth.login));

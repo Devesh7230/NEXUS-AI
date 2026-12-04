@@ -7,6 +7,7 @@ import {settingsApi} from './settings-api.mjs';
 import {providerOperations} from './monitoring.mjs';
 import {ProviderError} from './provider-errors.mjs';
 import {projectRegistry} from './projects.mjs';
+import {conversationRoutes} from './conversations.mjs';
 
 export function createApi(mode, root, httpServer) {
   const config = loadConfig(mode, root);
@@ -18,7 +19,17 @@ export function createApi(mode, root, httpServer) {
   httpServer?.once('close', () => { operations.monitoring.stop(); db.close(); });
   const api = express();
   api.disable('x-powered-by');
-  api.use('/api/admin', settingsApi(db, providers, settings, undefined, operations, projectRegistry(db)));
+  const projects = projectRegistry(db);
+  function chatAdapter() {
+    operations.review.requireApproved();
+    const adapter = operations.monitoring.observe(providers.get(config.provider.id));
+    return {...adapter, stream(...args) {
+      operations.review.requireApproved();
+      return adapter.stream(...args);
+    }};
+  }
+  api.use('/api/admin', settingsApi(db, providers, settings, undefined, operations, projects,
+    conversationRoutes(db, projects, chatAdapter)));
   api.post('/api/chat', (req, res, next) => {
     const origin = req.headers.origin;
     const host = req.headers.host;
@@ -31,13 +42,14 @@ export function createApi(mode, root, httpServer) {
     }
     next();
   }, express.json({limit: '256kb'}), (req, res) => {
+    let adapter;
     try {
-      operations.review.requireApproved();
+      adapter = chatAdapter();
     } catch (error) {
       return res.status(error instanceof ProviderError ? error.localHttpStatus : 503)
         .json({error: error instanceof ProviderError ? error.message : 'Provider configuration could not be verified.'});
     }
-    return chatHandler(operations.monitoring.observe(providers.get(config.provider.id)))(req, res);
+    return chatHandler(adapter)(req, res);
   });
   api.use('/api/chat', (error, _req, res, _next) => {
     const tooLarge = error.status === 413;

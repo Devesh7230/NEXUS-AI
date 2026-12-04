@@ -9,6 +9,7 @@ const errors = {
   model_mismatch: [502, 'The provider reported a different model identifier.'],
   verification_incomplete: [502, 'The connection test did not verify every check.'],
   review_required: [503, 'Provider operations are paused pending administrator configuration review.'],
+  project_changed: [409, 'The active project changed. Start another inspection turn.'],
 };
 
 export class ProviderError extends Error {

@@ -30,7 +30,7 @@ export function createNvidiaProvider(config, request = fetch) {
         // Consume the stream to validate its completion marker.
       }
     },
-    async *stream(messages, {signal, onStatus, onModel, onStreamStart, onUsage} = {}) {
+    async *stream(messages, {signal, onStatus, onModel, onStreamStart, onUsage, tools, onToolCalls} = {}) {
       const key = getNvidiaApiKey();
       if (!key) throw new ProviderError('credentials_missing');
       const timeout = AbortSignal.timeout(provider.timeoutMs);
@@ -39,14 +39,22 @@ export function createNvidiaProvider(config, request = fetch) {
       let isStreaming = false;
 
       try {
+        const requestMessages = messages.map(message => {
+          if (message.role !== 'tool') return message;
+          const result = JSON.parse(message.content, (_name, value) =>
+            typeof value === 'string' ? value.replaceAll(key, '[redacted]') : value);
+          return {...message, content: JSON.stringify(result)};
+        });
         const upstream = await request(`${provider.baseUrl}/chat/completions`, {
           method: 'POST',
           headers: {Authorization: `Bearer ${key}`, 'Content-Type': 'application/json'},
           redirect: 'error',
           body: JSON.stringify({
-            model: model.id, messages,
+            model: model.id, messages: requestMessages,
             max_tokens: model.maxTokens, stream: true,
-            chat_template_kwargs: {enable_thinking: model.enableThinking},
+            ...(tools ? {tools, tool_choice: 'auto'} : {}),
+            chat_template_kwargs: {enable_thinking: model.enableThinking,
+              ...(tools && model.enableThinking ? {force_nonempty_content: true} : {})},
           }),
           signal: requestSignal,
         });
@@ -63,13 +71,32 @@ export function createNvidiaProvider(config, request = fetch) {
         isStreaming = true;
         onStreamStart?.();
         let receivedContent = false;
+        const calls = new Map();
         for await (const data of readEvents(upstream.body)) {
           if (data === '[DONE]') {
+            if (calls.size && onToolCalls) {
+              const result = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
+              if (result.some(call => !/^[\w-]{1,160}$/.test(call.id) || !/^\w{1,80}$/.test(call.function.name)) ||
+                  new Set(result.map(call => call.id)).size !== result.length) break;
+              onToolCalls(result);
+              return;
+            }
             if (receivedContent) return;
             break;
           }
           const event = JSON.parse(data);
           if (event.error) break;
+          for (const part of onToolCalls ? event.choices?.[0]?.delta?.tool_calls ?? [] : []) {
+            if (!Number.isInteger(part.index) || part.index < 0 || part.index >= 12) throw new Error('Invalid tool call index');
+            const call = calls.get(part.index) ?? {id: '', type: 'function', function: {name: '', arguments: ''}};
+            call.id += part.id ?? '';
+            call.function.name += part.function?.name ?? '';
+            call.function.arguments += part.function?.arguments ?? '';
+            if (call.id.length > 160 || call.function.name.length > 80 || call.function.arguments.length > 8192) {
+              throw new Error('Tool call exceeds limits');
+            }
+            calls.set(part.index, call);
+          }
           if (event.usage && typeof event.usage === 'object') onUsage?.(event.usage);
           if (typeof event.model === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,199}$/.test(event.model) &&
               !event.model.includes(key)) {

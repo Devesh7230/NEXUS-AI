@@ -100,6 +100,25 @@ export function openDatabase(path) {
         id INTEGER PRIMARY KEY CHECK (id = 1),
         project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL
       );
+      CREATE TABLE IF NOT EXISTS conversations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL DEFAULT 'New conversation',
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE TABLE IF NOT EXISTS conversation_selection (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL
+      );
+      CREATE TABLE IF NOT EXISTS conversation_turns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        mode TEXT NOT NULL CHECK (mode IN ('chat', 'inspection')),
+        prompt TEXT NOT NULL,
+        reply TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL CHECK (status IN ('pending', 'complete', 'interrupted'))
+      );
+      CREATE INDEX IF NOT EXISTS conversation_turns_by_conversation
+        ON conversation_turns (conversation_id, id);
     `);
     return db;
   } catch (error) {

@@ -237,15 +237,20 @@ function projectAccess(project) {
     const directory = await opendir(node.target);
     let scanned = 0;
     let truncated = false;
+    let unavailable = 0;
     for await (const entry of directory) {
       if (scanned >= limit || !keepGoing()) { truncated = true; break; }
       scanned++;
       if (!safeName(entry.name) || forbiddenName(entry.name) || entry.isSymbolicLink() ||
           !(entry.isDirectory() || entry.isFile())) continue;
       const next = [...parts, entry.name];
-      if (next.length > maxDepth || ignored(effective, next, entry.isDirectory())) continue;
+      if (ignored(effective, next, entry.isDirectory())) continue;
+      if (next.length > maxDepth) { truncated = true; continue; }
       const verified = await safeNode(project, next).catch(error => {
-        if ([403, 404, 409].includes(fileError(error).status)) return null;
+        if ([403, 404, 409].includes(fileError(error).status)) {
+          if (!(error instanceof ProjectError && error.status === 403)) unavailable++;
+          return null;
+        }
         throw error;
       });
       if (!verified) continue;
@@ -257,7 +262,7 @@ function projectAccess(project) {
     }
     const after = await safeNode(project, parts);
     if (!sameFile(after.stats, node.stats)) throw changed();
-    return {truncated, scanned};
+    return {truncated, scanned, unavailable};
   }
 
   return {authorizedNode, entries};
@@ -281,6 +286,34 @@ export async function readProjectFile(project, value) {
     const {node} = await projectAccess(project).authorizedNode(parts);
     return {path: parts.join('/'), ...await readText(project, parts, node, previewBytes)};
   } catch (error) { throw fileError(error); }
+}
+
+export async function countProjectFiles(project, value, signal) {
+  const access = projectAccess(project);
+  const folders = [relativeParts(value)];
+  const deadline = Date.now() + 12000;
+  let total = 0;
+  let scanned = 0;
+  let unavailable = 0;
+  let limited = false;
+  const keepGoing = () => scanned < 15000 && Date.now() < deadline && !signal?.aborted;
+  while (folders.length && keepGoing()) {
+    const parts = folders.shift();
+    try {
+      const result = await access.entries(parts, entry => {
+        if (entry.kind === 'directory') folders.push(entry.path.split('/'));
+        else total++;
+      }, Math.min(maxDirectoryEntries, 15000 - scanned), keepGoing);
+      scanned += result.scanned;
+      unavailable += result.unavailable;
+      limited ||= result.truncated;
+    } catch (error) {
+      if (scanned === 0) throw fileError(error);
+      unavailable++;
+    }
+  }
+  await checkRoot(project).catch(error => { throw fileError(error); });
+  return {total, complete: !limited && !unavailable && !folders.length && !signal?.aborted, unavailable};
 }
 
 export async function searchProject(project, input, contents, signal) {
