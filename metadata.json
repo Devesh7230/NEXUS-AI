@@ -1,0 +1,6 @@
+{
+  "name": "glyph animals",
+  "description": "A full-screen browser new tab page featuring procedural flocks of animals drawn in keyboard characters on a frosted liquid-glass canvas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
