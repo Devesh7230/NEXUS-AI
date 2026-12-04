@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>glyph animals</title>
+    <title>NEXUS AI</title>
     <meta name="description" content="A full-screen browser new tab page featuring procedural flocks of animals drawn in keyboard characters on a frosted liquid-glass canvas." />
     <meta property="og:title" content="glyph animals" />
     <meta property="og:description" content="A full-screen browser new tab page featuring procedural flocks of animals drawn in keyboard characters on a frosted liquid-glass canvas." />
@@ -925,6 +925,8 @@
       </header>
 
       <form class="composer glass" id="composerForm">
+        <section id="chatTranscript" aria-label="Conversation" tabindex="0" hidden></section>
+        <p id="chatStatus" role="status" hidden></p>
         <div class="composer-row">
           <svg class="composer-search" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2" />
@@ -934,6 +936,7 @@
             class="composer-input"
             id="composerInput"
             rows="1"
+            maxlength="16000"
             placeholder="Ask anything..."
             aria-label="Ask anything"
           ></textarea>
@@ -1062,7 +1065,7 @@
         composerForm.addEventListener('submit', (e) => {
           e.preventDefault();
           const text = composerInput.value.trim();
-          if (!text) return;
+          if (!text || composerForm.dataset.busy === 'true') return;
           composerForm.dispatchEvent(new CustomEvent('chat:submit', { bubbles: true, detail: { text } }));
           composerInput.value = '';
           syncComposerHeight();
@@ -3958,5 +3961,6 @@
         }
       })();
     </script>
+    <script type="module" src="/src/chat.js"></script>
   </body>
 </html>
