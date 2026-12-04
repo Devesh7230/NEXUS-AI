@@ -968,7 +968,11 @@
     </main>
 
     <p class="hint">click to scatter</p>
-    <button type="button" id="openSettings" class="settings-open glass">Settings</button>
+    <nav class="settings-open glass" aria-label="Administration">
+      <button type="button" data-admin-view="usage">Usage &amp; Infrastructure</button>
+      <button type="button" data-admin-view="notifications">Notifications</button>
+      <button type="button" id="openSettings" data-admin-view="settings">Settings</button>
+    </nav>
     <dialog id="settingsDialog" aria-labelledby="settingsTitle" class="settings-dialog glass">
       <header class="settings-header">
         <h2 id="settingsTitle">Settings</h2>

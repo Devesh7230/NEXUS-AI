@@ -6,6 +6,9 @@ const errors = {
   invalid_stream: [502, 'The provider stream failed or ended early.'],
   connection_failed: [502, 'The provider request failed.'],
   timed_out: [504, 'The provider request timed out.'],
+  model_mismatch: [502, 'The provider reported a different model identifier.'],
+  verification_incomplete: [502, 'The connection test did not verify every check.'],
+  review_required: [503, 'Provider operations are paused pending administrator configuration review.'],
 };
 
 export class ProviderError extends Error {

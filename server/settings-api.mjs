@@ -1,15 +1,16 @@
 import express from 'express';
 import {administratorAuth, localRequest} from './admin-auth.mjs';
 import {specialistSlots} from './model-settings.mjs';
+import {ProviderError} from './provider-errors.mjs';
 
 const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-export function settingsApi(db, registry, {models, secrets}, now) {
+export function settingsApi(db, registry, {models, secrets}, now, operations) {
   const api = express.Router();
   const log = db.prepare('INSERT INTO administrator_audit (action, target, details) VALUES (?, ?, ?)');
   const audit = (action, target = null, details = null) =>
     log.run(action, target, details ? JSON.stringify(details) : null);
-  const auth = administratorAuth(db, audit, now);
+  const auth = administratorAuth(db, audit, now, operations?.review);
 
   api.use(localRequest);
   api.use((req, res, next) => {
@@ -23,6 +24,45 @@ export function settingsApi(db, registry, {models, secrets}, now) {
   api.post('/login', asyncHandler(auth.login));
   api.use(auth.requireAdmin);
   api.post('/logout', auth.logout);
+  if (operations) {
+    const {monitoring, review, diagnostics, providerId} = operations;
+    api.get('/usage', (_req, res) => {
+      const configurationReview = review.check();
+      const {provider, ...dashboard} = monitoring.dashboard();
+      res.json({...dashboard, provider: {...provider, credentialConfigured: Boolean(secrets.source(providerId)),
+        status: configurationReview.paused ? 'Paused for review' : provider.status},
+      diagnostics: diagnostics.status(providerId), configurationReview});
+    });
+    api.post('/usage/test', asyncHandler(async (_req, res) => res.json(await diagnostics.test(providerId))));
+    api.post('/usage/review', asyncHandler(auth.confirmPassword), (req, res) => {
+      if (!Number.isSafeInteger(req.body?.revision) || !review.review(req.body.revision)) {
+        return res.status(409).json({error: 'The pending configuration has changed. Reload its review details.'});
+      }
+      res.sendStatus(204);
+    });
+    api.get('/monitoring', (_req, res) => res.json(monitoring.getSettings()));
+    api.put('/monitoring', (req, res) => {
+      const previous = monitoring.getSettings();
+      const current = monitoring.updateSettings(req.body);
+      if (!current) return res.status(400).json({error: 'Invalid monitoring settings.'});
+      audit('monitoring-settings-updated', 'monitoring', {previous, current});
+      res.json(current);
+    });
+    api.get('/notifications', (_req, res) => res.json({notifications: monitoring.notices()}));
+    api.post('/notifications/read-all', (_req, res) => { monitoring.markAllRead(); res.sendStatus(204); });
+    api.post('/notifications/:id/read', (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({error: 'Invalid notification identifier.'});
+      monitoring.markRead(id);
+      res.sendStatus(204);
+    });
+    api.delete('/notifications', (req, res) => {
+      if (req.body?.confirm !== true) return res.status(400).json({error: 'Confirm that you want to clear notification history.'});
+      monitoring.clearNotices();
+      audit('notifications-cleared', 'notifications');
+      res.sendStatus(204);
+    });
+  }
   api.get('/settings', (_req, res) => {
     res.json({
       providers: registry.list().map(provider => ({...provider, credentialSource: secrets.source(provider.id)})),
@@ -38,12 +78,16 @@ export function settingsApi(db, registry, {models, secrets}, now) {
   function modelChange(action, change) {
     return (req, res) => {
       const id = req.params.model ?? req.body?.id;
+      operations?.review.check();
       db.exec('BEGIN IMMEDIATE');
       let status;
       try {
         const previous = typeof id === 'string' ? models.get(id) : undefined;
         status = change(req);
-        if (status < 300) audit(action, id, {previous: previous ?? null, current: models.get(id) ?? null});
+        if (status < 300) {
+          audit(action, id, {previous: previous ?? null, current: models.get(id) ?? null});
+          if (previous?.primary) operations?.review.approveFields(['model']);
+        }
         db.exec('COMMIT');
       } catch (error) {
         db.exec('ROLLBACK');
@@ -70,10 +114,12 @@ export function settingsApi(db, registry, {models, secrets}, now) {
     if (typeof apiKey !== 'string' || apiKey.length < 1 || apiKey.length > 1024 || !/^[!-~]+$/.test(apiKey)) {
       return res.status(400).json({error: 'Enter a valid provider key.'});
     }
+    operations?.review.check();
     db.exec('BEGIN IMMEDIATE');
     try {
       secrets.set(id, apiKey);
       audit('provider-credential-updated', id);
+      operations?.review.approveFields(['credential']);
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
@@ -83,6 +129,7 @@ export function settingsApi(db, registry, {models, secrets}, now) {
   });
   api.use((_req, res) => res.status(404).json({error: 'Administrator endpoint not found.'}));
   api.use((error, _req, res, _next) => {
+    if (error instanceof ProviderError) return res.status(error.localHttpStatus).json({error: error.message});
     const status = [400, 413].includes(error.status) ? error.status : 500;
     res.status(status).json({error: status === 500 ? 'Unable to complete the administrator request.' : 'Invalid administrator request.'});
   });

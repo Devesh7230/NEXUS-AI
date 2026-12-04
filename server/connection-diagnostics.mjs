@@ -1,9 +1,10 @@
 import {logProviderError, ProviderError} from './provider-errors.mjs';
+import {performance} from 'node:perf_hooks';
 
 const checkNames = ['reachability', 'authentication', 'modelIdentifier', 'streamingCompletion'];
 const checksWithState = state => Object.fromEntries(checkNames.map(check => [check, state]));
 
-export function connectionDiagnostics(registry, db) {
+export function connectionDiagnostics(registry, db, {beforeTest, record} = {}) {
   const pending = new Map();
   const insert = db.prepare(`INSERT INTO connection_tests (provider_id, model_id, verified, report)
     VALUES (?, ?, ?, ?)`);
@@ -19,6 +20,8 @@ export function connectionDiagnostics(registry, db) {
   }
 
   async function run({provider, model, probe}) {
+    const started = performance.now();
+    let usage;
     const checks = checksWithState('Unknown');
     const returnedModels = new Set();
     let providerHttpStatus = null;
@@ -33,6 +36,7 @@ export function connectionDiagnostics(registry, db) {
           if (status === 401 || status === 403) checks.authentication = 'Failed';
         },
         onModel(id) { returnedModels.add(id); },
+        onUsage(value) { usage = value; },
         onStreamStart() { startedStreaming = true; },
       });
       checks.streamingCompletion = 'Verified';
@@ -59,11 +63,15 @@ export function connectionDiagnostics(registry, db) {
       error,
     };
     insert.run(provider.id, model.id, Number(verified), JSON.stringify(report));
+    record?.({operation: 'connection-test', outcome: verified ? 'success' : 'failed', httpStatus: providerHttpStatus,
+      errorCode: error?.code ?? (verified ? null : checks.modelIdentifier === 'Failed' ? 'model_mismatch' : 'verification_incomplete'),
+      usage, latencyMs: Math.round(performance.now() - started)});
     return report;
   }
 
   return {
     test(id) {
+      beforeTest?.();
       const adapter = getAdapter(id);
       if (!pending.has(id)) {
         pending.set(id, run(adapter).finally(() => pending.delete(id)));

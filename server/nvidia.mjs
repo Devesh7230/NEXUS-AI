@@ -30,7 +30,7 @@ export function createNvidiaProvider(config, request = fetch) {
         // Consume the stream to validate its completion marker.
       }
     },
-    async *stream(messages, {signal, onStatus, onModel, onStreamStart} = {}) {
+    async *stream(messages, {signal, onStatus, onModel, onStreamStart, onUsage} = {}) {
       const key = getNvidiaApiKey();
       if (!key) throw new ProviderError('credentials_missing');
       const timeout = AbortSignal.timeout(provider.timeoutMs);
@@ -70,6 +70,7 @@ export function createNvidiaProvider(config, request = fetch) {
           }
           const event = JSON.parse(data);
           if (event.error) break;
+          if (event.usage && typeof event.usage === 'object') onUsage?.(event.usage);
           if (typeof event.model === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,199}$/.test(event.model) &&
               !event.model.includes(key)) {
             onModel?.(event.model);

@@ -48,6 +48,42 @@ export function openDatabase(path) {
         target TEXT,
         details TEXT
       );
+      CREATE TABLE IF NOT EXISTS provider_requests (
+        id INTEGER PRIMARY KEY,
+        finished_at TEXT NOT NULL,
+        operation TEXT NOT NULL CHECK (operation IN ('chat', 'connection-test')),
+        outcome TEXT NOT NULL CHECK (outcome IN ('success', 'failed', 'cancelled')),
+        http_status INTEGER,
+        latency_ms INTEGER,
+        error_code TEXT,
+        input_tokens INTEGER,
+        output_tokens INTEGER,
+        total_tokens INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS provider_requests_time ON provider_requests (finished_at);
+      CREATE TABLE IF NOT EXISTS monitoring_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        settings TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        event TEXT NOT NULL,
+        message TEXT NOT NULL,
+        read_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS notification_state (
+        event TEXT PRIMARY KEY
+      );
+      CREATE TABLE IF NOT EXISTS configuration_review (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        salt TEXT NOT NULL,
+        trusted TEXT NOT NULL,
+        observed TEXT NOT NULL,
+        fields TEXT NOT NULL,
+        revision INTEGER NOT NULL
+      );
     `);
     return db;
   } catch (error) {

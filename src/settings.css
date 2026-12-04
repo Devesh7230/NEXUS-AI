@@ -3,10 +3,24 @@
   right: max(16px, env(safe-area-inset-right));
   bottom: max(16px, env(safe-area-inset-bottom));
   z-index: 5;
-  padding: 8px 14px;
+  display: flex;
+  gap: 3px;
+  max-width: calc(100% - 32px);
+  padding: 4px;
   border-radius: 18px;
   color: #ebebeb;
 }
+
+.settings-open button {
+  border: 0;
+  border-radius: 14px;
+  color: inherit;
+  background: transparent;
+  padding: 7px 9px;
+  font: inherit;
+  cursor: pointer;
+}
+.settings-open button:hover { background: rgb(255 255 255 / 13%); }
 
 .settings-dialog {
   width: min(880px, calc(100% - 24px));
@@ -33,6 +47,7 @@
   grid-template-columns: minmax(150px, 0.9fr) minmax(0, 2.2fr);
   gap: clamp(14px, 3vw, 30px);
 }
+.settings-workspace.settings-wide { display: block; }
 .settings-dialog [hidden] { display: none !important; }
 .settings-dialog nav button { display: block; width: 100%; text-align: left; margin-bottom: 5px; }
 .settings-dialog button, .settings-dialog input {
@@ -54,9 +69,39 @@
 .settings-model:last-of-type { margin-bottom: 12px; }
 .settings-dialog ul { padding-left: 20px; }
 .settings-audit li { margin: 5px 0; overflow-wrap: anywhere; }
+.monitor-section {
+  padding: 14px 0;
+  margin-top: 8px;
+  border-top: 1px solid #50545f;
+}
+.monitor-section.monitor-warning {
+  padding: 14px;
+  border: 1px solid #9f7752;
+  border-radius: 12px;
+  background: rgb(159 119 82 / 15%);
+}
+.monitor-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.monitor-metrics > div {
+  padding: 8px;
+  min-width: 0;
+  border: 1px solid #50545f;
+  border-radius: 8px;
+}
+.monitor-metrics dt { color: #bfc6d7; font-size: 0.85em; }
+.monitor-metrics dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+.monitor-table { overflow-x: auto; margin: 10px 0; }
+.monitor-table table { width: 100%; border-collapse: collapse; text-align: left; }
+.monitor-table :is(td, th) { padding: 7px 9px; border-bottom: 1px solid #50545f; }
+.monitor-table th { font-weight: 600; }
 
 @media (max-width: 620px) {
   .settings-workspace { grid-template-columns: 1fr; }
   .settings-dialog nav { display: flex; overflow-x: auto; gap: 6px; }
   .settings-dialog nav button { width: auto; flex-shrink: 0; }
+  .settings-open button { padding-inline: 5px; font-size: 0.85em; }
 }

@@ -22,11 +22,11 @@ The existing file picker inserts filenames. Authenticated users, persistent conv
 
 Use Node.js 22.19 or newer on Windows. The database uses the bundled `node:sqlite` module, which may print an experimental-feature warning on Node 22. No separate database service is required.
 
-NVIDIA Build and the default Nemotron model are declared in `server/config.mjs`. The server loads `NVIDIA_API_KEY`, `NVIDIA_MAX_TOKENS` (an integer from 1 to 32768), and `NVIDIA_ENABLE_THINKING` (`true` or `false`). Vite's mode-specific environment files and existing environment variables can override `.env`. Keep secrets in an OS environment variable or a private, untracked local `.env` restricted to the Windows account running NEXUS AI. Use the `NVIDIA_` prefix. Restart after editing configuration. The application stores no credentials in SQLite.
+NVIDIA Build and the default Nemotron model are declared in `server/config.mjs`. The server loads `NVIDIA_API_KEY`, `NVIDIA_MAX_TOKENS` (an integer from 1 to 32768), and `NVIDIA_ENABLE_THINKING` (`true` or `false`). Vite's mode-specific environment files and existing environment variables can override `.env`. Keep secrets in an OS environment variable or a private, untracked local `.env` restricted to the Windows account running NEXUS AI. Use the `NVIDIA_` prefix. Restart after editing configuration. Settings can store a replacement key encrypted in SQLite.
 
 Run `npm test` for backend tests. To make one live request and save its result, run `npm run test:connection` with the same credentials as `npm run dev`. For preview configuration, run `npm run test:connection -- production`. The command prints check states, provider metadata, and the last successful verification. It exits with a nonzero status if any check remains unverified. An absent provider model identifier is reported as **Unknown**.
 
-The test command creates `.nexus/nexus.sqlite` on first use. It persists successful and failed diagnostics across restarts. The status service supplies up to 50 recent tests and the last fully verified result. The database is excluded from Git and blocked from Vite's development file serving. The server does not run background probes. The backend service will power the future dashboard section described in [the product specification update](PRODUCT_SPEC.md).
+The server or test command creates `.nexus/nexus.sqlite` on first use. It persists successful and failed diagnostics across restarts. The status service supplies up to 50 recent tests and the last fully verified result. The database is excluded from Git and blocked from Vite's development file serving. The server does not run background provider probes. [Product specification](PRODUCT_SPEC.md)
 
 ## Phase 3 Settings and administrator access
 
@@ -43,3 +43,13 @@ node --input-type=module -e "import {openDatabase} from './server/database.mjs';
 ```
 
 Restart on loopback and create a new administrator from Settings.
+
+## Phase 4 Usage & Infrastructure and Notifications
+
+Sign in to the local administrator account to open **Usage & Infrastructure** and **Notifications**. Use **Test connection** for one live provider verification and **Refresh** to read the latest stored data. The command-line diagnostic uses the same service and configuration-review gate.
+
+Usage includes chat and manual diagnostic requests observed since Phase 4. Totals include only provider-reported data. A missing token count is unavailable, and partial totals can undercount actual consumption. NVIDIA Build's inference endpoint has no verified account quota or reset metadata for this integration. Configure a local monthly token limit in **Settings → Notifications & Monitoring** if you want percentage alerts. That limit is used for notifications and does not cap requests. Usage periods use UTC.
+
+Local monitoring defaults to one sample per minute. The dashboard reports the host CPU and RAM, volume containing SQLite, and application process uptime. If the process is stopped it cannot sample or send alerts. Alerts are stored in-app. Disabling monitoring stops sampling and optional automatic alerts. Telemetry, manual diagnostics and mandatory configuration-change alerts still work.
+
+The first Phase 4 run records the effective configuration as the baseline. Subsequent changes outside Settings, including environment changes observed on restart, suspend new provider requests and tests until an administrator approves them in the dashboard. This works across restarts and also detects unexpected changes to the administrator record. The check covers the effective application configuration. It does not watch live edits to environment files or protect against someone who can rewrite both the application and its SQLite data. The notification list shows the most recent 100 entries. Clearing history deletes the notification records and retains deduplication state so an ongoing issue does not immediately recreate its alert.

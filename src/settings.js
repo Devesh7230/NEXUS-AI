@@ -1,4 +1,5 @@
 import './settings.css';
+import {usagePage, notificationsPage, monitoringForm} from './monitoring.js';
 
 const dialog = document.getElementById('settingsDialog');
 const status = document.getElementById('settingsStatus');
@@ -16,11 +17,11 @@ const descriptions = {
   'Memory Management': 'Memory settings will be available when memory management is implemented.',
   'Tools & Automation': 'Tool permissions will be available when agent tools are implemented.',
   'Voice & Audio': 'Speech model slots are listed under AI Models & Providers.',
-  'Notifications & Monitoring': 'Notifications and monitoring are scheduled for the Usage & Infrastructure phase.',
   'Server & Network': 'NEXUS AI runs on the local loopback interface. Administrator access requires a direct local connection.',
 };
 let setupRequired = false;
 let selected = 'General';
+let view = 'settings';
 let renderVersion = 0;
 
 function element(tag, text, attributes = {}) {
@@ -90,7 +91,10 @@ function showLogin(setup) {
   password.focus();
 }
 
-async function openSettings() {
+async function openSettings(page) {
+  view = page;
+  document.getElementById('settingsTitle').textContent =
+    {settings: 'Settings', usage: 'Usage & Infrastructure', notifications: 'Notifications'}[page];
   dialog.showModal();
   const session = await api('status');
   if (!dialog.open) return;
@@ -103,7 +107,24 @@ async function showWorkspace() {
   login.reset();
   login.hidden = true;
   workspace.hidden = false;
-  await showSection(selected);
+  const separatePage = view !== 'settings';
+  nav.hidden = separatePage;
+  workspace.classList.toggle('settings-wide', separatePage);
+  if (separatePage) await showMonitoringPage();
+  else await showSection(selected);
+}
+
+const controls = {element, button, field, submitForm, api, status};
+
+async function showMonitoringPage() {
+  const version = ++renderVersion;
+  const page = view;
+  const data = await api(page);
+  if (version !== renderVersion) return;
+  panel.setAttribute('aria-labelledby', 'settingsTitle');
+  panel.replaceChildren();
+  if (page === 'usage') usagePage(panel, data, controls, showMonitoringPage);
+  else notificationsPage(panel, data.notifications, controls, showMonitoringPage);
 }
 
 async function showSection(section) {
@@ -114,11 +135,15 @@ async function showSection(section) {
     else item.removeAttribute('aria-current');
   }
   panel.replaceChildren(element('h3', section, {id: 'settingsPanelTitle'}));
+  panel.setAttribute('aria-labelledby', 'settingsPanelTitle');
   if (descriptions[section]) {
     panel.append(element('p', descriptions[section]));
   } else if (section === 'AI Models & Providers') {
     const data = await api('settings');
     if (version === renderVersion) showModels(data);
+  } else if (section === 'Notifications & Monitoring') {
+    const data = await api('monitoring');
+    if (version === renderVersion) monitoringForm(panel, data, controls);
   } else if (section === 'Security & Access') {
     panel.append(element('p', 'Signed in as the local administrator. Sessions expire after eight hours.'));
     panel.append(button('Sign out', async () => {
@@ -176,14 +201,15 @@ function editForm(title) {
   return form;
 }
 
-function submitForm(form, label, run) {
+function submitForm(form, label, run, editing = true) {
   const submit = element('button', label, {type: 'submit'});
-  form.append(submit, button('Cancel', () => form.remove()));
+  form.append(submit);
+  if (editing) form.append(button('Cancel', () => form.remove()));
   form.addEventListener('submit', event => {
     event.preventDefault();
     act(submit, run);
   });
-  form.querySelector('input')?.focus();
+  if (editing) form.querySelector('input')?.focus();
 }
 
 function editModel(model) {
@@ -220,7 +246,9 @@ function editCredential(providerId) {
 }
 
 for (const section of sections) nav.append(button(section, () => showSection(section)));
-document.getElementById('openSettings').addEventListener('click', event => act(event.currentTarget, openSettings));
+for (const opener of document.querySelectorAll('[data-admin-view]')) {
+  opener.addEventListener('click', () => act(opener, () => openSettings(opener.dataset.adminView)));
+}
 document.getElementById('closeSettings').addEventListener('click', () => dialog.close());
 dialog.addEventListener('close', () => {
   renderVersion++;

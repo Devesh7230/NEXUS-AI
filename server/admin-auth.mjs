@@ -25,7 +25,7 @@ export function localRequest(req, res, next) {
   next();
 }
 
-export function administratorAuth(db, audit, now = Date.now) {
+export function administratorAuth(db, audit, now = Date.now, review) {
   const account = db.prepare('SELECT salt, password_hash FROM administrator WHERE id = 1');
   const addAccount = db.prepare('INSERT OR IGNORE INTO administrator VALUES (1, ?, ?)');
   const session = db.prepare('SELECT expires_at FROM administrator_sessions WHERE token_hash = ?');
@@ -87,12 +87,25 @@ export function administratorAuth(db, audit, now = Date.now) {
       if (!validPassword(password)) return res.status(400).json({error: 'Use a password with 12 to 256 characters.'});
       const salt = randomBytes(16);
       const hash = await scrypt(password, salt, 64, hashOptions);
-      if (!addAccount.run(salt.toString('hex'), hash.toString('hex')).changes) {
+      review?.check();
+      db.exec('BEGIN IMMEDIATE');
+      let created;
+      try {
+        created = addAccount.run(salt.toString('hex'), hash.toString('hex')).changes;
+        if (created) {
+          clearAttempts.run('setup');
+          audit('administrator-created');
+          review?.approveFields(['administrator']);
+          startSession(req, res);
+        }
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      if (!created) {
         return res.status(409).json({error: 'Administrator already configured.'});
       }
-      clearAttempts.run('setup');
-      audit('administrator-created');
-      startSession(req, res);
       res.status(201).json({authenticated: true});
     },
     async login(req, res) {

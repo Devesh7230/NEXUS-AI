@@ -17,4 +17,12 @@ Provide a manual **Test Connection** action. Use a single backend probe to gathe
 
 Support the same four checks for future specialist providers through their provider adapters, with provider-specific reachability labels and **Unknown** for evidence a provider cannot supply.
 
-Phase 2 implements the shared backend service and persistence. Build the dashboard section in the existing Subscription & Usage UI phase.
+Phase 2 established the shared backend service and persistence. Phase 4 surfaces it in Usage & Infrastructure, the Subscription & Usage dashboard.
+
+## Phase 4
+
+- Show the active provider, model, endpoint, configured credential status, last observed request outcomes and sanitized errors. The loopback administrator session protects all monitoring, usage and notification endpoints.
+- Store provider-reported tokens, response status and latency from chat and manual diagnostic requests. Show daily and monthly totals in UTC and distinguish missing usage from zero. Surface rate limits and quotas only where the provider supplies reliable information.
+- Sample local CPU, RAM and the database volume on a configurable interval. Display process uptime, sample health, latency and failures. Disabling monitoring stops local sampling and automated usage, provider and infrastructure alerts. Request telemetry, manual tests and security review remain available.
+- Notify on configured high resource usage, provider connection and authentication failures, model unavailability and failed connection verifications. Evaluate usage thresholds against confirmed monthly usage only when a local limit is configured. Deduplicate thresholds by UTC month and alert once per continuous failure or threshold episode. Preserve notification read state and require confirmation before clearing history.
+- Establish a local configuration baseline on first startup. Audit authenticated changes through Settings. An unexpected change to the effective provider, endpoint, model, credential or administrator record triggers a high-severity notification and an audit entry. Block chat and manual provider tests until the local administrator reviews the current configuration and re-enters their password. Keep secret values and fingerprints out of the API, audit trail and notifications.
