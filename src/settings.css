@@ -1,0 +1,62 @@
+.settings-open {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 5;
+  padding: 8px 14px;
+  border-radius: 18px;
+  color: #ebebeb;
+}
+
+.settings-dialog {
+  width: min(880px, calc(100% - 24px));
+  max-height: 88dvh;
+  margin: auto;
+  padding: clamp(14px, 3vw, 26px);
+  border-radius: 24px;
+  background: #22242a;
+  color: #f3f3f4;
+  overflow: auto;
+}
+
+.settings-dialog::backdrop { background: rgb(0 0 0 / 60%); }
+.settings-dialog h2, .settings-dialog h3 { margin: 0 0 0.75rem; }
+.settings-dialog p { margin: 0.65rem 0; overflow-wrap: anywhere; }
+.settings-header, .settings-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.settings-workspace {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.9fr) minmax(0, 2.2fr);
+  gap: clamp(14px, 3vw, 30px);
+}
+.settings-dialog [hidden] { display: none !important; }
+.settings-dialog nav button { display: block; width: 100%; text-align: left; margin-bottom: 5px; }
+.settings-dialog button, .settings-dialog input {
+  border: 1px solid #666b78;
+  border-radius: 8px;
+  padding: 6px 9px;
+  background: #292c33;
+  color: inherit;
+  font: inherit;
+}
+.settings-dialog button { cursor: pointer; }
+.settings-dialog button:hover, .settings-dialog [aria-current="page"] { background: #424a60; }
+.settings-dialog :focus-visible, .settings-open:focus-visible { outline: 2px solid #a0baff; outline-offset: 2px; }
+.settings-dialog button:disabled { opacity: 0.58; cursor: wait; }
+.settings-dialog form { display: grid; gap: 10px; margin: 10px 0; }
+.settings-dialog label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.settings-dialog input:not([type="checkbox"]) { max-width: 100%; flex: 1 1 12rem; min-width: 0; }
+.settings-model { border-bottom: 1px solid #50545f; padding: 8px 0; overflow-wrap: anywhere; }
+.settings-model:last-of-type { margin-bottom: 12px; }
+.settings-dialog ul { padding-left: 20px; }
+.settings-audit li { margin: 5px 0; overflow-wrap: anywhere; }
+
+@media (max-width: 620px) {
+  .settings-workspace { grid-template-columns: 1fr; }
+  .settings-dialog nav { display: flex; overflow-x: auto; gap: 6px; }
+  .settings-dialog nav button { width: auto; flex-shrink: 0; }
+}

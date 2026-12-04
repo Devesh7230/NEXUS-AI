@@ -27,3 +27,19 @@ NVIDIA Build and the default Nemotron model are declared in `server/config.mjs`.
 Run `npm test` for backend tests. To make one live request and save its result, run `npm run test:connection` with the same credentials as `npm run dev`. For preview configuration, run `npm run test:connection -- production`. The command prints check states, provider metadata, and the last successful verification. It exits with a nonzero status if any check remains unverified. An absent provider model identifier is reported as **Unknown**.
 
 The test command creates `.nexus/nexus.sqlite` on first use. It persists successful and failed diagnostics across restarts. The status service supplies up to 50 recent tests and the last fully verified result. The database is excluded from Git and blocked from Vite's development file serving. The server does not run background probes. The backend service will power the future dashboard section described in [the product specification update](PRODUCT_SPEC.md).
+
+## Phase 3 Settings and administrator access
+
+Open **Settings** in the local app to create the administrator password. Single-user chat remains available during setup and after sign-out. Settings endpoints require a valid administrator session, a direct loopback connection, and the application origin for writes. The cookie is HTTP-only and SameSite Strict. Sessions expire after eight hours, and five attempts within a 15-minute window are allowed per password operation. Loopback HTTP uses a cookie without the Secure attribute. Keep this deployment on loopback and avoid proxying administrator endpoints.
+
+**AI Models & Providers** shows the active Nemotron primary model. The model identifier and primary status are protected. You can change its token limit and reasoning mode, and manage additional NVIDIA chat configurations. Active additional configurations are available in the backend registry. The chatbox continues to use the primary model. Specialist slots are unconfigured.
+
+**Replace API key** requires the administrator password and stores the replacement encrypted in SQLite. The local AES key resides in `.nexus/provider.key`. Protect that file and the database with your Windows account's filesystem permissions and back them up together. A key saved in Settings takes precedence over `NVIDIA_API_KEY`. After verifying a successful connection, remove the superseded key from local environment files and restart the server. The environment fallback remains available for existing installations. Someone who can read both the local encryption key and database can recover the stored credentials.
+
+If you lose the administrator password, stop NEXUS AI, back up `.nexus`, and run the following from the workspace as the local filesystem owner. It resets administrator setup, invalidates sessions, and preserves model settings and provider secrets.
+
+```powershell
+node --input-type=module -e "import {openDatabase} from './server/database.mjs'; const db=openDatabase('.nexus/nexus.sqlite'); db.exec('BEGIN IMMEDIATE; DELETE FROM administrator_sessions; DELETE FROM administrator_rate_limits; DELETE FROM administrator; COMMIT;'); db.close()"
+```
+
+Restart on loopback and create a new administrator from Settings.

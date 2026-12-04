@@ -968,6 +968,28 @@
     </main>
 
     <p class="hint">click to scatter</p>
+    <button type="button" id="openSettings" class="settings-open glass">Settings</button>
+    <dialog id="settingsDialog" aria-labelledby="settingsTitle" class="settings-dialog glass">
+      <header class="settings-header">
+        <h2 id="settingsTitle">Settings</h2>
+        <button type="button" id="closeSettings">Close</button>
+      </header>
+      <p id="settingsStatus" role="status"></p>
+      <form id="settingsLogin" hidden>
+        <h3 id="settingsLoginTitle">Administrator sign-in</h3>
+        <label>Administrator password
+          <input type="password" name="password" required maxlength="256" autocomplete="current-password">
+        </label>
+        <label id="settingsConfirmLabel" hidden>Confirm password
+          <input type="password" name="confirmation" maxlength="256" autocomplete="new-password">
+        </label>
+        <button type="submit" id="settingsLoginSubmit">Sign in</button>
+      </form>
+      <div id="settingsWorkspace" class="settings-workspace" hidden>
+        <nav id="settingsNav" aria-label="Settings sections"></nav>
+        <section id="settingsPanel" aria-labelledby="settingsPanelTitle"></section>
+      </div>
+    </dialog>
 
     <script>
       (() => {
@@ -3962,5 +3984,6 @@
       })();
     </script>
     <script type="module" src="/src/chat.js"></script>
+    <script type="module" src="/src/settings.js"></script>
   </body>
 </html>

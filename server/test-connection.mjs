@@ -1,5 +1,5 @@
 import {loadConfig} from './config.mjs';
-import {createProviderRegistry} from './providers.mjs';
+import {createProviderRegistry, storedProviderSettings} from './providers.mjs';
 import {openDatabase} from './database.mjs';
 import {connectionDiagnostics} from './connection-diagnostics.mjs';
 
@@ -12,7 +12,7 @@ if (!['development', 'production'].includes(mode)) {
   try {
     const config = loadConfig(mode);
     db = openDatabase(config.databasePath);
-    const diagnostics = connectionDiagnostics(createProviderRegistry(config), db);
+    const diagnostics = connectionDiagnostics(createProviderRegistry(config, fetch, storedProviderSettings(config, db)), db);
     const result = await diagnostics.test(config.provider.id);
     const {lastSuccessfulVerification} = diagnostics.status(config.provider.id);
     console.log(JSON.stringify({result, lastSuccessfulVerification}, null, 2));

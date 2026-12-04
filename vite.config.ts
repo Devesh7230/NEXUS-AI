@@ -2,37 +2,8 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import express from 'express';
 import {defineConfig} from 'vite';
-import {loadConfig} from './server/config.mjs';
-import {createProviderRegistry} from './server/providers.mjs';
-import {chatHandler} from './server/chat.mjs';
-
-function createApi(mode: string, root: string) {
-  const config = loadConfig(mode, root);
-  const providers = createProviderRegistry(config);
-  const api = express();
-  api.disable('x-powered-by');
-  api.post('/api/chat', (req, res, next) => {
-    const origin = req.headers.origin;
-    const host = req.headers.host;
-    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host ?? '') ||
-        (origin && origin !== `http://${host}`)) {
-      res.status(403).json({error: 'Chat requests must come from the local NEXUS AI app.'});
-      return;
-    }
-    if (!req.is('application/json')) {
-      res.status(415).json({error: 'Chat requests must use JSON.'});
-      return;
-    }
-    next();
-  }, express.json({limit: '256kb'}), chatHandler(providers.get(config.provider.id)));
-  api.use('/api/chat', (error: {status?: number}, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    const tooLarge = error.status === 413;
-    res.status(tooLarge ? 413 : 400).json({error: tooLarge ? 'Chat context is too large.' : 'Invalid chat request.'});
-  });
-  return api;
-}
+import {createApi} from './server/api.mjs';
 
 export default defineConfig(({mode}) => {
   return {
@@ -40,10 +11,10 @@ export default defineConfig(({mode}) => {
       {
         name: 'nexus-chat-api',
         configureServer(server) {
-          server.middlewares.use(createApi(mode, server.config.envDir || server.config.root));
+          server.middlewares.use(createApi(mode, server.config.envDir || server.config.root, server.httpServer));
         },
         configurePreviewServer(server) {
-          server.middlewares.use(createApi(mode, server.config.envDir || server.config.root));
+          server.middlewares.use(createApi(mode, server.config.envDir || server.config.root, server.httpServer));
         },
       },
       react(),
