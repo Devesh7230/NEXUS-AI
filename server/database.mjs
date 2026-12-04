@@ -8,6 +8,7 @@ export function openDatabase(path) {
   try {
     db.exec(`
       PRAGMA busy_timeout = 5000;
+      PRAGMA foreign_keys = ON;
       CREATE TABLE IF NOT EXISTS connection_tests (
         id INTEGER PRIMARY KEY,
         provider_id TEXT NOT NULL,
@@ -83,6 +84,21 @@ export function openDatabase(path) {
         observed TEXT NOT NULL,
         fields TEXT NOT NULL,
         revision INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS projects (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        root TEXT NOT NULL,
+        root_key TEXT NOT NULL UNIQUE,
+        root_device TEXT NOT NULL,
+        root_inode TEXT NOT NULL,
+        registered_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        availability TEXT NOT NULL DEFAULT 'available',
+        UNIQUE (root_device, root_inode)
+      );
+      CREATE TABLE IF NOT EXISTS project_selection (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL
       );
     `);
     return db;

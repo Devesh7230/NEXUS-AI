@@ -1,5 +1,6 @@
 import './settings.css';
 import {usagePage, notificationsPage, monitoringForm} from './monitoring.js';
+import {projectsPage} from './projects.js';
 
 const dialog = document.getElementById('settingsDialog');
 const status = document.getElementById('settingsStatus');
@@ -23,6 +24,7 @@ let setupRequired = false;
 let selected = 'General';
 let view = 'settings';
 let renderVersion = 0;
+let projectContextVersion = 0;
 
 function element(tag, text, attributes = {}) {
   const node = document.createElement(tag);
@@ -75,6 +77,7 @@ async function act(control, action) {
 }
 
 function showLogin(setup) {
+  showActiveProject(null);
   renderVersion++;
   setupRequired = setup;
   workspace.hidden = true;
@@ -94,7 +97,7 @@ function showLogin(setup) {
 async function openSettings(page) {
   view = page;
   document.getElementById('settingsTitle').textContent =
-    {settings: 'Settings', usage: 'Usage & Infrastructure', notifications: 'Notifications'}[page];
+    {settings: 'Settings', usage: 'Usage & Infrastructure', notifications: 'Notifications', projects: 'Projects'}[page];
   dialog.showModal();
   const session = await api('status');
   if (!dialog.open) return;
@@ -110,21 +113,41 @@ async function showWorkspace() {
   const separatePage = view !== 'settings';
   nav.hidden = separatePage;
   workspace.classList.toggle('settings-wide', separatePage);
-  if (separatePage) await showMonitoringPage();
+  if (view !== 'projects') void refreshProjectContext();
+  if (separatePage) await showAdminPage();
   else await showSection(selected);
 }
 
 const controls = {element, button, field, submitForm, api, status};
 
-async function showMonitoringPage() {
+function showActiveProject(project) {
+  projectContextVersion++;
+  const context = document.getElementById('chatProjectContext');
+  context.hidden = !project;
+  context.textContent = project ? `Active project · ${project.name}` : '';
+  context.title = project?.root ?? '';
+}
+
+async function refreshProjectContext() {
+  const version = ++projectContextVersion;
+  try {
+    const {project} = await api('projects/active');
+    if (version === projectContextVersion) showActiveProject(project);
+  } catch {
+    if (version === projectContextVersion) showActiveProject(null);
+  }
+}
+
+async function showAdminPage() {
   const version = ++renderVersion;
   const page = view;
   const data = await api(page);
   if (version !== renderVersion) return;
   panel.setAttribute('aria-labelledby', 'settingsTitle');
   panel.replaceChildren();
-  if (page === 'usage') usagePage(panel, data, controls, showMonitoringPage);
-  else notificationsPage(panel, data.notifications, controls, showMonitoringPage);
+  if (page === 'usage') usagePage(panel, data, controls, showAdminPage);
+  else if (page === 'notifications') notificationsPage(panel, data.notifications, controls, showAdminPage);
+  else projectsPage(panel, data, controls, showAdminPage, showActiveProject);
 }
 
 async function showSection(section) {
@@ -246,6 +269,8 @@ function editCredential(providerId) {
 }
 
 for (const section of sections) nav.append(button(section, () => showSection(section)));
+window.addEventListener('focus', refreshProjectContext);
+void refreshProjectContext();
 for (const opener of document.querySelectorAll('[data-admin-view]')) {
   opener.addEventListener('click', () => act(opener, () => openSettings(opener.dataset.adminView)));
 }

@@ -4,6 +4,8 @@
   bottom: max(16px, env(safe-area-inset-bottom));
   z-index: 5;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 3px;
   max-width: calc(100% - 32px);
   padding: 4px;
@@ -69,6 +71,43 @@
 .settings-model:last-of-type { margin-bottom: 12px; }
 .settings-dialog ul { padding-left: 20px; }
 .settings-audit li { margin: 5px 0; overflow-wrap: anywhere; }
+.chat-project-context {
+  color: #bfc6d7;
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.project-entry {
+  margin: 9px 0;
+  padding: 9px;
+  border: 1px solid #50545f;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.project-entry p { margin: 4px 0; }
+.project-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.project-browser {
+  display: grid;
+  grid-template-columns: minmax(170px, 0.9fr) minmax(0, 1.5fr);
+  gap: 14px;
+}
+.project-tree { min-width: 0; overflow-wrap: anywhere; }
+.project-tree ul { list-style: none; padding-left: 12px; }
+.project-tree > ul { padding-left: 0; }
+.project-tree li { margin: 4px 0; }
+.project-tree summary { cursor: pointer; padding: 3px; }
+.project-tree button { text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+.project-preview {
+  margin: 8px 0 0;
+  padding: 10px;
+  max-height: 420px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #1a1c21;
+  border: 1px solid #50545f;
+  border-radius: 8px;
+}
 .monitor-section {
   padding: 14px 0;
   margin-top: 8px;
@@ -100,6 +139,7 @@
 .monitor-table th { font-weight: 600; }
 
 @media (max-width: 620px) {
+  .project-browser { grid-template-columns: 1fr; }
   .settings-workspace { grid-template-columns: 1fr; }
   .settings-dialog nav { display: flex; overflow-x: auto; gap: 6px; }
   .settings-dialog nav button { width: auto; flex-shrink: 0; }

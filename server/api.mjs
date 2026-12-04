@@ -6,6 +6,7 @@ import {chatHandler} from './chat.mjs';
 import {settingsApi} from './settings-api.mjs';
 import {providerOperations} from './monitoring.mjs';
 import {ProviderError} from './provider-errors.mjs';
+import {projectRegistry} from './projects.mjs';
 
 export function createApi(mode, root, httpServer) {
   const config = loadConfig(mode, root);
@@ -17,7 +18,7 @@ export function createApi(mode, root, httpServer) {
   httpServer?.once('close', () => { operations.monitoring.stop(); db.close(); });
   const api = express();
   api.disable('x-powered-by');
-  api.use('/api/admin', settingsApi(db, providers, settings, undefined, operations));
+  api.use('/api/admin', settingsApi(db, providers, settings, undefined, operations, projectRegistry(db)));
   api.post('/api/chat', (req, res, next) => {
     const origin = req.headers.origin;
     const host = req.headers.host;

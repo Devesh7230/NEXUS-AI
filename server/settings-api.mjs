@@ -2,10 +2,11 @@ import express from 'express';
 import {administratorAuth, localRequest} from './admin-auth.mjs';
 import {specialistSlots} from './model-settings.mjs';
 import {ProviderError} from './provider-errors.mjs';
+import {projectRoutes} from './projects.mjs';
 
 const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-export function settingsApi(db, registry, {models, secrets}, now, operations) {
+export function settingsApi(db, registry, {models, secrets}, now, operations, projects) {
   const api = express.Router();
   const log = db.prepare('INSERT INTO administrator_audit (action, target, details) VALUES (?, ?, ?)');
   const audit = (action, target = null, details = null) =>
@@ -24,6 +25,7 @@ export function settingsApi(db, registry, {models, secrets}, now, operations) {
   api.post('/login', asyncHandler(auth.login));
   api.use(auth.requireAdmin);
   api.post('/logout', auth.logout);
+  if (projects) api.use('/projects', projectRoutes(projects));
   if (operations) {
     const {monitoring, review, diagnostics, providerId} = operations;
     api.get('/usage', (_req, res) => {

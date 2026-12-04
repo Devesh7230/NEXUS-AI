@@ -925,6 +925,7 @@
       </header>
 
       <form class="composer glass" id="composerForm">
+        <p id="chatProjectContext" class="chat-project-context" hidden></p>
         <section id="chatTranscript" aria-label="Conversation" tabindex="0" hidden></section>
         <p id="chatStatus" role="status" hidden></p>
         <div class="composer-row">
@@ -969,6 +970,7 @@
 
     <p class="hint">click to scatter</p>
     <nav class="settings-open glass" aria-label="Administration">
+      <button type="button" data-admin-view="projects">Projects</button>
       <button type="button" data-admin-view="usage">Usage &amp; Infrastructure</button>
       <button type="button" data-admin-view="notifications">Notifications</button>
       <button type="button" id="openSettings" data-admin-view="settings">Settings</button>
