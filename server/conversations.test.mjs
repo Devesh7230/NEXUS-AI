@@ -38,6 +38,7 @@ test('administrator conversations persist and inspection tools run only on expli
     upstream.push(body);
     const latest = body.messages.at(-1);
     if (latest.role === 'tool') return response('Inspection summary based on the sample.');
+    if (body.tools && latest.content === 'Model skips tools') return response('I have no project files.');
     if (!body.tools) return response(latest.content === 'Interrupt' ? 'Partial reply' : 'Ordinary reply',
       latest.content !== 'Interrupt');
     const calls = [
@@ -126,13 +127,22 @@ test('administrator conversations persist and inspection tools run only on expli
     ['Regular context', 'Ordinary reply', 'Continue ordinary chat']);
   assert.match(await (await request(`${admin}/${second.id}/chat`, 'POST', {text: 'Interrupt'})).text(), /error/);
   assert.deepEqual(upstream[5].messages.map(item => item.content), ['Interrupt']);
+  const fallback = await request(base + '/inspect', 'POST', {
+    text: 'Model skips tools', authorizeProjectInspection: true,
+  });
+  const fallbackStream = await fallback.text();
+  assert.match(fallbackStream, /"tool":"list_project_directory","status":"complete"/);
+  assert.match(fallbackStream, /Inspection summary/);
+  assert.doesNotMatch(fallbackStream, /I have no project files/);
+  assert.equal(upstream[7].messages.at(-1).role, 'tool');
+  assert.ok(JSON.parse(upstream[7].messages.at(-1).content).entries.some(entry => entry.name === 'main.txt'));
   await new Promise(resolve => server.close(resolve));
 
   const db = openDatabase(database);
   try {
     const restored = conversationStore(db);
     assert.equal(restored.list().activeId, first.id);
-    assert.deepEqual(restored.page(first.id).turns.map(turn => turn.mode), ['chat', 'inspection', 'chat']);
+    assert.deepEqual(restored.page(first.id).turns.map(turn => turn.mode), ['chat', 'inspection', 'chat', 'inspection']);
     assert.equal(restored.page(first.id).turns[1].reply, 'Inspection summary based on the sample.');
     const interrupted = restored.page(second.id).turns[0];
     assert.equal(interrupted.status, 'interrupted');

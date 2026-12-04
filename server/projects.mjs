@@ -1,4 +1,5 @@
 import express from 'express';
+import {inspectProjectGit} from './project-git.mjs';
 import {
   ProjectError, projectAvailability, registerRoot, rootKey,
   listProjectDirectory, readProjectFile, searchProject,
@@ -89,6 +90,7 @@ export function projectRegistry(db) {
 
 export function projectRoutes(projects) {
   const router = express.Router();
+  let gitInspectionRunning = false;
   const route = handler => (req, res, next) => {
     Promise.resolve().then(() => handler(req, res)).catch(error => {
       if (res.destroyed) return;
@@ -111,6 +113,20 @@ export function projectRoutes(projects) {
     res.json(await projects.inspect(id(req), project => listProjectDirectory(project, req.query.path)))));
   router.get('/:id/file', route(async (req, res) =>
     res.json(await projects.inspect(id(req), project => readProjectFile(project, req.query.path)))));
+  router.get('/:id/git', route(async (req, res) => {
+    if (gitInspectionRunning) throw new ProjectError(409, 'A Git inspection is already running.');
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    gitInspectionRunning = true;
+    res.once('close', abort);
+    try {
+      const result = await projects.inspect(id(req), project => inspectProjectGit(project, controller.signal));
+      if (!res.destroyed) res.json(result);
+    } finally {
+      res.off('close', abort);
+      gitInspectionRunning = false;
+    }
+  }));
   router.get('/:id/search', route(async (req, res) => {
     const disconnect = new AbortController();
     const abort = () => disconnect.abort();

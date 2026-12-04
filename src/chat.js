@@ -76,6 +76,17 @@ async function streamReply(url, body, reply) {
       const event = JSON.parse(line);
       if (event.error) throw new Error(event.error);
       if (event.done) return text;
+      if (event.activity) {
+        const labels = {
+          list_project_directory: 'List directory', count_project_files: 'Count files',
+          search_project_files: 'Search project', read_project_file: 'Read file', unknown: 'Unknown tool',
+        };
+        const states = {running: 'running', complete: 'complete', failed: 'failed'};
+        const label = labels[event.activity.tool];
+        const state = states[event.activity.status];
+        if (label && state) showStatus(`${label}: ${state}`);
+        continue;
+      }
       const follow = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 32;
       text += event.text;
       reply.textContent = text;
@@ -227,7 +238,7 @@ form.addEventListener('chat:submit', ({detail}) => run(async () => {
       history.push(userMessage, {role: 'assistant', content});
       if (history.length > 40) history.splice(0, history.length - 40);
     }
-    showStatus('');
+    if (!inspection) showStatus('');
   } catch (error) {
     if (reply && !reply.textContent) {
       prompt.parentElement.remove();

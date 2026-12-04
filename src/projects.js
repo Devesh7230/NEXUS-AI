@@ -76,6 +76,33 @@ function browse(panel, project, controls) {
   const section = element('section', '', {class: 'monitor-section'});
   section.append(element('h3', `Explore ${project.name}`));
   panel.append(section);
+  const git = element('section', '', {'aria-live': 'polite'});
+  section.append(button('Inspect Git', async () => {
+    git.replaceChildren(element('p', 'Inspecting Git snapshot…'));
+    try {
+      const result = await api(`projects/${project.id}/git`);
+      const head = result.branch ?? `Detached HEAD (${result.commit.slice(0, 12)})`;
+      const summary = (label, delta) =>
+        `${label} · ${delta.files} files · +${delta.added} / −${delta.deleted} lines · ${delta.binary} binary`;
+      git.replaceChildren(element('h4', head),
+        element('p', summary('Staged', result.staged)), element('p', summary('Unstaged', result.unstaged)));
+      if (result.changes.length) {
+        const list = element('ul');
+        const names = {M: 'modified', A: 'added', D: 'deleted', T: 'type changed', U: 'unmerged'};
+        for (const {path, index, worktree} of result.changes) {
+          const states = index === '?' ? 'Untracked'
+            : [index !== ' ' && `staged ${names[index] ?? index}`, worktree !== ' ' && `unstaged ${names[worktree] ?? worktree}`]
+              .filter(Boolean).join(', ');
+          list.append(element('li', `${path} · ${states}`));
+        }
+        git.append(list);
+      } else git.append(element('p', 'No changes in the inspected files.'));
+      if (result.omitted || result.limited) git.append(element('p', 'Some files were excluded, unavailable, or beyond inspection limits.'));
+    } catch (error) {
+      git.replaceChildren(element('p', error.message));
+      throw error;
+    }
+  }), git);
   const searchForm = element('form');
   const query = field(searchForm, 'q', 'Search files', 'search', {required: '', maxlength: '120'});
   const contents = field(searchForm, 'contents', 'Include text contents', 'checkbox');

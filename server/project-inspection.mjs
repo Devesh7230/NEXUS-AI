@@ -87,7 +87,7 @@ async function toolResult(call, projects, project, signal) {
 export function projectInspection(adapter, projects, project) {
   return {
     provider: adapter.provider,
-    async *stream(messages, {signal, onStreamStart}) {
+    async *stream(messages, {signal, onStreamStart, onActivity}) {
       const conversation = [{
         role: 'system',
         content: 'Inspect only the selected project using the read-only tools. ' +
@@ -98,6 +98,8 @@ export function projectInspection(adapter, projects, project) {
       }, ...messages];
       let used = 0;
       let bytes = 0;
+      let evidence = 0;
+      let triedOverview = false;
       for (let round = 0; round <= 8; round++) {
         signal?.throwIfAborted();
         if (projects.activeProject()?.id !== project.id) throw new ProviderError('project_changed');
@@ -112,6 +114,23 @@ export function projectInspection(adapter, projects, project) {
           else chunks.push(chunk);
         }
         if (!calls) {
+          if (evidence === 0) {
+            if (finalRound || triedOverview) throw new ProviderError('project_no_evidence');
+            triedOverview = true;
+            onActivity?.({tool: 'list_project_directory', status: 'running'});
+            const call = {id: 'nexus_root_overview', type: 'function',
+              function: {name: 'list_project_directory', arguments: '{"path":""}'}};
+            const overview = await toolResult(call, projects, project, signal);
+            onActivity?.({tool: 'list_project_directory', status: overview.error ? 'failed' : 'complete'});
+            if (overview.error) throw new ProviderError('project_no_evidence');
+            const context = JSON.stringify({...overview, entries: overview.entries.slice(0, 12),
+              nextOffset: overview.entries.length > 12 ? 12 : overview.nextOffset});
+            evidence++;
+            bytes += Buffer.byteLength(context);
+            conversation.push({role: 'assistant', content: null, tool_calls: [call]},
+              {role: 'tool', tool_call_id: call.id, content: context});
+            continue;
+          }
           if (!finalRound) onStreamStart?.();
           yield* chunks;
           return;
@@ -121,13 +140,17 @@ export function projectInspection(adapter, projects, project) {
           signal?.throwIfAborted();
           let content = JSON.stringify({error: 'Inspection budget reached. Summarize the evidence collected so far.'});
           if (used++ < 20 && bytes < 64 * 1024) {
+            const tool = Object.hasOwn(definitions, call.function.name) ? call.function.name : 'unknown';
+            onActivity?.({tool, status: 'running'});
             const result = await toolResult(call, projects, project, signal);
             const value = JSON.stringify(result);
             const size = Buffer.byteLength(value);
             if (size <= 64 * 1024 - bytes) {
               bytes += size;
               content = value;
+              if (!result.error) evidence++;
             } else bytes = 64 * 1024;
+            onActivity?.({tool, status: result.error || content !== value ? 'failed' : 'complete'});
           }
           conversation.push({role: 'tool', tool_call_id: call.id, content});
         }

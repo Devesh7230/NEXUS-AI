@@ -32,6 +32,9 @@ export class ProjectError extends Error {
 const blocked = () => new ProjectError(403, 'This path is outside the accessible project files.');
 const changed = () => new ProjectError(409, 'The project directory or file changed. Refresh and try again.');
 const safeName = name => Boolean(name && name !== '.' && name !== '..' && !unsafeName.test(name) && !deviceName.test(name));
+export const safeGitPath = value => Boolean(value && value.length <= 2048 &&
+  value.split('/').length <= maxDepth && value.split('/').every(part =>
+    safeName(part) && !/^(?:\.git|conin\$|conout\$|clock\$)$/i.test(part)));
 const forbiddenName = name => excludedNames.has(name.toLowerCase()) ||
   /^(?:\.env(?:[._-]|$)|env\.local$|(?:.*[._-])?(?:secrets?|credentials?)(?:[._-]|$))|\.(?:pem|key|pfx|p12|jks|kdbx)$/i.test(name);
 export const rootKey = value => windows ? value.toLowerCase() : value;
@@ -150,9 +153,9 @@ async function safeNode(project, parts) {
   return {target, stats};
 }
 
-async function readText(project, parts, node, limit) {
-  if (!node.stats.isFile()) throw new ProjectError(400, 'Select a text file.');
-  const tooLarge = () => new ProjectError(413, 'This file exceeds the text read limit.');
+async function readBytes(project, parts, node, limit) {
+  if (!node.stats.isFile()) throw new ProjectError(400, 'Select a regular file.');
+  const tooLarge = () => new ProjectError(413, 'This file exceeds the read limit.');
   if (node.stats.size > BigInt(limit)) throw tooLarge();
   const handle = await open(node.target, openFlags);
   let buffer;
@@ -176,6 +179,11 @@ async function readText(project, parts, node, limit) {
   } finally {
     await handle.close();
   }
+  return buffer;
+}
+
+async function readText(project, parts, node, limit) {
+  const buffer = await readBytes(project, parts, node, limit);
   const encoding = buffer[0] === 0xff && buffer[1] === 0xfe ? 'utf-16le'
     : buffer[0] === 0xfe && buffer[1] === 0xff ? 'utf-16be' : 'utf-8';
   if (encoding === 'utf-8' && buffer.includes(0)) throw new ProjectError(415, 'This file appears to be binary.');
@@ -218,13 +226,21 @@ function projectAccess(project) {
     return ruleCache.get(key);
   }
 
-  async function authorizedNode(parts) {
+  async function authorizedNode(parts, allowMissing = false) {
     let rules = [];
     let node = await safeNode(project, []);
     for (let index = 0; index < parts.length; index++) {
       const next = parts.slice(0, index + 1);
       rules = extend(rules, await localRules(parts.slice(0, index)));
-      node = await safeNode(project, next);
+      try {
+        node = await safeNode(project, next);
+      } catch (error) {
+        if (!allowMissing || error.code !== 'ENOENT') throw error;
+        for (let rest = index; rest < parts.length; rest++) {
+          if (ignored(rules, parts.slice(0, rest + 1), rest < parts.length - 1)) throw blocked();
+        }
+        return {node: null, rules};
+      }
       if (ignored(rules, next, node.stats.isDirectory())) throw blocked();
     }
     return {node, rules};
@@ -364,4 +380,72 @@ export async function searchProject(project, input, contents, signal) {
   }
   await checkRoot(project).catch(error => { throw fileError(error); });
   return {results, scanned, skipped, truncated: truncated || folders.length > 0};
+}
+
+// The Git inspector is the only consumer of this view. It can copy selected
+// object-database files, never repository configuration or alternate stores.
+export function gitSnapshotSource(project) {
+  const access = projectAccess(project);
+  const metadataPath = value => {
+    const parts = value.split('/');
+    const allowed = /^(?:HEAD|index|packed-refs|refs\/heads\/[A-Za-z0-9._/-]+|objects\/info\/alternates|objects\/(?:[a-f0-9]{2}\/[a-f0-9]{38}|pack\/pack-[a-f0-9]{40}\.(?:pack|idx)))$/;
+    if (!allowed.test(value) || parts.some(part => !safeName(part))) throw blocked();
+    return ['.git', ...parts];
+  };
+
+  return {
+    async metadata(name, limit) {
+      const parts = metadataPath(name);
+      try {
+        const node = await safeNode(project, parts);
+        if (name === 'objects/info/alternates') throw new ProjectError(409, 'Alternate Git object stores are unsupported.');
+        return await readBytes(project, parts, node, limit);
+      } catch (error) {
+        if (error.code === 'ENOENT') return null;
+        throw fileError(error);
+      }
+    },
+    async objectDirectories(subdir = '') {
+      if (!/^(?:|pack|[a-f0-9]{2})$/.test(subdir)) throw blocked();
+      const parts = ['.git', 'objects', ...(subdir ? [subdir] : [])];
+      let node;
+      try { node = await safeNode(project, parts); }
+      catch (error) {
+        if (subdir && error.code === 'ENOENT') return [];
+        throw fileError(error);
+      }
+      if (!node.stats.isDirectory()) throw blocked();
+      const dir = await opendir(node.target);
+      const names = [];
+      let count = 0;
+      for await (const entry of dir) {
+        if (++count > 6000) throw new ProjectError(413, 'The Git object store exceeds the inspection limit.');
+        if ((!subdir && /^(?:pack|[a-f0-9]{2})$/.test(entry.name)) ||
+            (subdir === 'pack' && /^pack-[a-f0-9]{40}\.(?:pack|idx)$/.test(entry.name)) ||
+            (subdir && subdir !== 'pack' && /^[a-f0-9]{38}$/.test(entry.name))) names.push(entry.name);
+      }
+      if (!sameFile(node.stats, (await safeNode(project, parts)).stats)) throw changed();
+      return names;
+    },
+    async workFile(relative, maxBytes) {
+      const parts = relativeParts(relative);
+      try {
+        const {node} = await access.authorizedNode(parts, true);
+        return node ? await readBytes(project, parts, node, maxBytes) : null;
+      } catch (error) { throw fileError(error); }
+    },
+    async workEntries(relative, visit, limit, keepGoing) {
+      return access.entries(relativeParts(relative), visit, limit, keepGoing);
+    },
+    async validate() {
+      await checkRoot(project);
+      const directory = await safeNode(project, ['.git']);
+      if (!directory.stats.isDirectory()) throw new ProjectError(409, 'Select the root of a standard Git repository.');
+      return directory.stats;
+    },
+    async checkIdentity(identity) {
+      const directory = await safeNode(project, ['.git']);
+      if (!sameFile(directory.stats, identity)) throw changed();
+    },
+  };
 }

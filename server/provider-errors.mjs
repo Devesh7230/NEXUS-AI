@@ -10,6 +10,7 @@ const errors = {
   verification_incomplete: [502, 'The connection test did not verify every check.'],
   review_required: [503, 'Provider operations are paused pending administrator configuration review.'],
   project_changed: [409, 'The active project changed. Start another inspection turn.'],
+  project_no_evidence: [422, 'Inspection could not collect project evidence. Check the active project and try again.'],
 };
 
 export class ProviderError extends Error {

@@ -67,3 +67,73 @@ Root identity checks flag a replaced directory as changed. Re-register a deliber
 Sign in as administrator to use the conversation picker and **New conversation**. NEXUS AI saves accepted prompts and their replies to the local SQLite database and restores the selected conversation after refresh. Use **Load older messages** for earlier pages. Signed-out chat still lives in the current tab. Transcripts that already disappeared before this update have no saved copy.
 
 Select an available project under **Projects**, type a question, then choose **Inspect project with NVIDIA**. This authorizes NVIDIA Build to receive the relative paths, counts, search matches and text excerpts selected by the read-only tools for that turn. Pressing Enter or using the normal send button uses ordinary chat. An inspection's visible prompt and reply remain in the local transcript, and later ordinary requests exclude them. Project scans and excerpts are bounded, and large or inaccessible trees can produce a partial count. The inspection reply is displayed once the model finishes the tool loop.
+
+Chat shows the status of inspection tools as they run. If an authorized inspection receives a draft without evidence, NEXUS AI requests a second answer with a small, permission-checked root listing. A turn that cannot collect evidence reports an inspection error.
+
+## Read-only Git inspection
+
+Sign in locally as administrator, select a project registered at the repository root, and choose **Inspect Git** in Projects. The view reports the branch or detached commit, staged and working-tree changes, untracked files, and staged and unstaged diff counts. No Git output is sent to NVIDIA.
+
+The server runs only fixed Git commands directly against a disposable snapshot under system temp. It uses system-installed Git, a fresh environment and repository metadata limited to HEAD, its branch reference, the index and supported object files. It does not copy or load repository configuration, hooks, alternate object stores or external diff drivers. Git receives the snapshot as its working tree. Phase 5 checks control which files enter the snapshot and which paths can appear in the result.
+
+This is a bounded view of regular files in standard SHA-1 repositories. Linked worktrees, alternate stores, split indexes, global ignore rules, `.git/info/exclude`, and custom filter behavior are outside the supported scope. Git uses its ordinary built-in diff behavior and the copied attributes, with automatic CRLF conversion disabled. Unsupported or protected paths can be omitted. Files above 2 MiB are excluded from the worktree snapshot, and inspection also limits total bytes, paths, command time, and returned rows. A project edited during the scan can produce a mixed-time view. Detected HEAD or index changes invalidate the result. The snapshot limits Git's inputs. Git still runs under the server's Windows account.
+
+## Windows Sandbox isolation test plan
+
+This plan is for a future, separately approved manual test. The reported feature state is Windows Sandbox unchecked, Virtual Machine Platform checked, and Windows Hypervisor Platform unchecked. The host is Windows 10 Pro 22H2, 64-bit, on hardware with VT-x and EPT. Windows reported a running hypervisor. Microsoft lists 4 GB RAM, 1 GB free disk and two CPU cores as minimums. The read-only inventory measured approximately 16 GB RAM, 30 GiB free on C: and two physical cores. Use an administrator account to verify the optional feature and perform any approved enablement. Device policy or a feature payload unavailable on this installation can block startup. [Microsoft prerequisites](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-install)
+
+1. After permission, open **Turn Windows features on or off**, select **Windows Sandbox** only, and restart if Windows asks. Leave the other Windows features at their existing settings.
+2. Create an empty `C:\NexusIsolationFixture\stage` and put only synthetic test files there. Put a unique, non-secret canary in `C:\NexusIsolationFixture\outside.txt`, outside the mapped folder. Record a file hash from the staged input on the host.
+3. Save the following as `nexus-isolation-test.wsb` and open that file to launch the test. The plain Start-menu launch uses different defaults. Keep the credentials, browser profiles, workspace, host output folders and real projects outside all mappings. [Sandbox configuration](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-configure-using-wsb-file)
+
+```xml
+<Configuration>
+  <vGPU>Disable</vGPU>
+  <Networking>Disable</Networking>
+  <ClipboardRedirection>Disable</ClipboardRedirection>
+  <AudioInput>Disable</AudioInput>
+  <VideoInput>Disable</VideoInput>
+  <PrinterRedirection>Disable</PrinterRedirection>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>C:\NexusIsolationFixture\stage</HostFolder>
+      <SandboxFolder>C:\NexusStage</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+</Configuration>
+```
+
+4. In the guest, verify that `C:\NexusStage` is readable, that writing a new file to it fails, and that `Test-Path 'C:\NexusIsolationFixture\outside.txt'` is false. Copy the fixture to a guest-only directory and verify that the copy is writable. Confirm the host input hash is unchanged.
+5. In the guest, check `Get-NetAdapter` and `Get-NetRoute -DestinationPrefix 0.0.0.0/0`. Confirm there is no usable external adapter or default route. Use a non-secret clipboard test value to verify clipboard redirection is off. Keep any test output local.
+6. Start a harmless parent and child process in the guest, then close Sandbox. Confirm the guest closes, rerun the configuration, and verify that the previous guest-only file and processes are gone. This verifies disposal, not the application's per-command cancellation. Before integrating a terminal, separately test exact command approvals, local stdout/stderr capture, and Job Object cancellation with child processes. The modern `wsb` CLI requires Windows 11 24H2 or later, so the manual test on this Windows 10 host does not establish a supported automation bridge. [Windows Sandbox CLI availability](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-cli) · [Windows Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+
+For step 2, run these commands on the host after permission. Pick a different, unused base path and update the configuration if the named fixture already exists.
+
+```powershell
+$fixture = 'C:\NexusIsolationFixture'
+if (Test-Path -LiteralPath $fixture) { throw 'Choose an unused fixture path.' }
+New-Item -ItemType Directory -Path "$fixture\stage" | Out-Null
+Set-Content -LiteralPath "$fixture\stage\input.txt" -Value 'synthetic staged input'
+Set-Content -LiteralPath "$fixture\outside.txt" -Value 'synthetic host-only canary'
+Get-FileHash -LiteralPath "$fixture\stage\input.txt"
+```
+
+For steps 4–6, run these commands in the guest. Repeat the host hash afterward. Reopen the same configuration and check that `C:\NexusGuestOnly` is gone.
+
+```powershell
+Get-Content -LiteralPath 'C:\NexusStage\input.txt' -ErrorAction Stop
+if (Test-Path -LiteralPath 'C:\NexusIsolationFixture\outside.txt') { throw 'Host canary is visible.' }
+$blocked = $false
+try { Set-Content -LiteralPath 'C:\NexusStage\must-fail.txt' -Value 'probe' -ErrorAction Stop }
+catch { $blocked = $true }
+if (-not $blocked) { throw 'The mapped input was writable.' }
+New-Item -ItemType Directory -Path 'C:\NexusGuestOnly' | Out-Null
+Copy-Item -LiteralPath 'C:\NexusStage\input.txt' -Destination 'C:\NexusGuestOnly\input.txt'
+Add-Content -LiteralPath 'C:\NexusGuestOnly\input.txt' -Value 'guest-only edit'
+$adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')
+$routes = @(Get-NetRoute -ErrorAction SilentlyContinue | Where-Object DestinationPrefix -in '0.0.0.0/0','::/0')
+if ($adapters.Count -or $routes.Count) { throw 'Unexpected network adapter or default route.' }
+$child = Start-Process powershell.exe -PassThru -ArgumentList '-NoProfile','-Command','"Start-Sleep -Seconds 300"'
+[pscustomobject]@{ Parent = $PID; Child = $child.Id }
+```

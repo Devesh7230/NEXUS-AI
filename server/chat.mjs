@@ -21,13 +21,19 @@ export async function sendChat(adapter, messages, res, saveResult) {
   res.once('close', abort);
   let reply = '';
   let saved = false;
+  function startStream() {
+    if (res.headersSent || disconnect.signal.aborted) return;
+    res.set({'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store'});
+    res.flushHeaders();
+  }
   try {
     for await (const text of adapter.stream(messages, {
       signal: disconnect.signal,
-      onStreamStart() {
-        if (res.headersSent || disconnect.signal.aborted) return;
-        res.set({'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store'});
-        res.flushHeaders();
+      onStreamStart: startStream,
+      onActivity(activity) {
+        if (disconnect.signal.aborted) return;
+        startStream();
+        res.write(JSON.stringify({activity}) + '\n');
       },
     })) {
       if (disconnect.signal.aborted) break;
