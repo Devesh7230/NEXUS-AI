@@ -29,7 +29,7 @@ export function createApi(mode, root, httpServer) {
     }};
   }
   api.use('/api/admin', settingsApi(db, providers, settings, undefined, operations, projects,
-    conversationRoutes(db, projects, chatAdapter)));
+    conversationRoutes(db, projects, chatAdapter), config));
   api.post('/api/chat', (req, res, next) => {
     const origin = req.headers.origin;
     const host = req.headers.host;

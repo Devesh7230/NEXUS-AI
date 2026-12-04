@@ -137,3 +137,19 @@ if ($adapters.Count -or $routes.Count) { throw 'Unexpected network adapter or de
 $child = Start-Process powershell.exe -PassThru -ArgumentList '-NoProfile','-Command','"Start-Sleep -Seconds 300"'
 [pscustomobject]@{ Parent = $PID; Child = $child.Id }
 ```
+
+## Fixed Windows diagnostics
+
+**Settings → Tools & Automation** lists two reviewed operations, Windows PowerShell version and edition. Select an active project, create a proposal, then review and explicitly approve it. In an authorized project inspection, Nemotron can queue one proposal by ID and an empty argument object. Diagnostic output stays in the current administrator response. SQLite retains the approved scope, outcome, duration and audit events.
+
+The worker is disabled by default. To opt in, start NEXUS AI once to create its local `.nexus` directory. From a trusted checkout, build the production worker with the bundled Windows .NET Framework compiler.
+
+```powershell
+.\native\build-diagnostic-worker.ps1 -OutputPath "$PWD\.nexus\DiagnosticWorker.exe"
+```
+
+Put the SHA-256 printed by the script in `NEXUS_DIAGNOSTIC_WORKER_SHA256` in the server environment or local `.env`, then restart the server. Keep this directory, executable, application code and pin writable only by trusted local operators. Use a fresh build and review its new hash after any worker update. The backend checks the hash before it can start the worker.
+
+The worker uses fixed PowerShell expressions, a system working directory, disabled profiles and interaction, a minimal environment, and a Job Object capped at one active process. It creates PowerShell suspended and sends a ready signal only after Job assignment. It resumes only after the backend rechecks the approval. The worker limits output to 8 KiB per stream. It confirms a job has stopped before reporting cancellation. If the supervisor fails and confirmation is missing, the app records the outcome as unconfirmed.
+
+The Job Object is a process lifecycle control. The Windows account and trusted system PowerShell remain part of the security boundary. Only the compiled diagnostics are accepted. Expiry is checked before resuming and polled during execution, so termination has scheduling latency. Host filesystem writes, arbitrary commands, package installs, test and build execution, and network operations are unavailable through this feature.

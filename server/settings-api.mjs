@@ -3,15 +3,17 @@ import {administratorAuth, localRequest} from './admin-auth.mjs';
 import {specialistSlots} from './model-settings.mjs';
 import {ProviderError} from './provider-errors.mjs';
 import {projectRoutes} from './projects.mjs';
+import {diagnosticRoutes, diagnosticService} from './diagnostics.mjs';
 
 const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-export function settingsApi(db, registry, {models, secrets}, now, operations, projects, conversations) {
+export function settingsApi(db, registry, {models, secrets}, now, operations, projects, conversations, config) {
   const api = express.Router();
   const log = db.prepare('INSERT INTO administrator_audit (action, target, details) VALUES (?, ?, ?)');
   const audit = (action, target = null, details = null) =>
     log.run(action, target, details ? JSON.stringify(details) : null);
   const auth = administratorAuth(db, audit, now, operations?.review);
+  const diagnostics = config && projects ? diagnosticService(db, config, projects, audit) : null;
 
   api.use(localRequest);
   api.use((req, res, next) => {
@@ -20,7 +22,12 @@ export function settingsApi(db, registry, {models, secrets}, now, operations, pr
     }
     next();
   });
-  if (conversations) api.use('/conversations', auth.requireAdmin, express.json({limit: '128kb'}), conversations);
+  if (conversations) api.use('/conversations', auth.requireAdmin, express.json({limit: '128kb'}), (req, res, next) => {
+    if (diagnostics && config.diagnosticWorkerHash) {
+      res.locals.proposeDiagnostic = (input, projectId) => diagnostics.propose(input, () => auth.sessionBinding(req), projectId);
+    }
+    next();
+  }, conversations);
   api.use(express.json({limit: '8kb'}));
   api.get('/status', auth.status);
   api.post('/setup', asyncHandler(auth.setup));
@@ -28,6 +35,7 @@ export function settingsApi(db, registry, {models, secrets}, now, operations, pr
   api.use(auth.requireAdmin);
   api.post('/logout', auth.logout);
   if (projects) api.use('/projects', projectRoutes(projects));
+  if (diagnostics) api.use('/diagnostics', diagnosticRoutes(diagnostics, auth));
   if (operations) {
     const {monitoring, review, diagnostics, providerId} = operations;
     api.get('/usage', (_req, res) => {

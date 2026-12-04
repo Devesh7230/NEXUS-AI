@@ -119,6 +119,18 @@ export function openDatabase(path) {
       );
       CREATE INDEX IF NOT EXISTS conversation_turns_by_conversation
         ON conversation_turns (conversation_id, id);
+      CREATE TABLE IF NOT EXISTS diagnostic_runs (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        instance_id TEXT NOT NULL,
+        proposal TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        state TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        exit_code INTEGER,
+        duration_ms INTEGER,
+        truncated INTEGER
+      );
     `);
     return db;
   } catch (error) {

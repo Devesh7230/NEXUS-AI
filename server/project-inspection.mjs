@@ -1,4 +1,5 @@
 import {ProviderError} from './provider-errors.mjs';
+import {diagnosticOperationIds} from './diagnostics.mjs';
 import {
   countProjectFiles, listProjectDirectory, ProjectError, readProjectFile, searchProject,
 } from './project-files.mjs';
@@ -84,7 +85,17 @@ async function toolResult(call, projects, project, signal) {
   }
 }
 
-export function projectInspection(adapter, projects, project) {
+export function projectInspection(adapter, projects, project, proposeDiagnostic) {
+  const availableTools = proposeDiagnostic ? [...tools, {
+    type: 'function',
+    function: {
+      name: 'propose_diagnostic',
+      description: 'Propose a local reviewed diagnostic only when the user requests it. This tool never runs it or reads its output.',
+      parameters: {type: 'object', required: ['operation', 'args'], additionalProperties: false,
+        properties: {operation: {type: 'string', enum: diagnosticOperationIds},
+          args: {type: 'object', additionalProperties: false, properties: {}}}},
+    },
+  }] : tools;
   return {
     provider: adapter.provider,
     async *stream(messages, {signal, onStreamStart, onActivity}) {
@@ -100,6 +111,7 @@ export function projectInspection(adapter, projects, project) {
       let bytes = 0;
       let evidence = 0;
       let triedOverview = false;
+      let proposed = false;
       for (let round = 0; round <= 8; round++) {
         signal?.throwIfAborted();
         if (projects.activeProject()?.id !== project.id) throw new ProviderError('project_changed');
@@ -107,7 +119,7 @@ export function projectInspection(adapter, projects, project) {
         const chunks = [];
         let calls;
         for await (const chunk of adapter.stream(conversation, {
-          signal, ...(finalRound ? {} : {tools, onToolCalls: value => { calls = value; }}),
+          signal, ...(finalRound ? {} : {tools: availableTools, onToolCalls: value => { calls = value; }}),
           ...(finalRound ? {onStreamStart} : {}),
         })) {
           if (finalRound) yield chunk;
@@ -140,9 +152,21 @@ export function projectInspection(adapter, projects, project) {
           signal?.throwIfAborted();
           let content = JSON.stringify({error: 'Inspection budget reached. Summarize the evidence collected so far.'});
           if (used++ < 20 && bytes < 64 * 1024) {
-            const tool = Object.hasOwn(definitions, call.function.name) ? call.function.name : 'unknown';
+            const diagnostic = proposeDiagnostic && call.function.name === 'propose_diagnostic';
+            const tool = diagnostic || Object.hasOwn(definitions, call.function.name) ? call.function.name : 'unknown';
             onActivity?.({tool, status: 'running'});
-            const result = await toolResult(call, projects, project, signal);
+            let result;
+            if (diagnostic) {
+              try {
+                if (proposed || projects.activeProject()?.id !== project.id) throw new Error();
+                const proposal = await proposeDiagnostic(JSON.parse(call.function.arguments), project.id);
+                proposed = true;
+                result = {operation: proposal.operation, status: 'awaiting explicit administrator approval',
+                  message: 'Review the proposal in Settings under Tools & Automation. It has not run.'};
+              } catch {
+                result = {error: 'The diagnostic proposal was rejected or the verified worker is unavailable.'};
+              }
+            } else result = await toolResult(call, projects, project, signal);
             const value = JSON.stringify(result);
             const size = Buffer.byteLength(value);
             if (size <= 64 * 1024 - bytes) {

@@ -77,6 +77,11 @@ export function administratorAuth(db, audit, now = Date.now, review) {
   }
 
   return {
+    sessionBinding(req) {
+      const id = tokenHash(req);
+      const expiresAt = session.get(id)?.expires_at;
+      return expiresAt > now() ? {id, expiresAt} : null;
+    },
     status(req, res) {
       res.json({setupRequired: !account.get(), authenticated: authenticated(req)});
     },

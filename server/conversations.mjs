@@ -109,7 +109,7 @@ export function conversationRoutes(db, projects, chatAdapter) {
         if (!project) throw new ProjectError(409, 'Select a project before starting an inspection.');
         const availability = await projects.inspect(project.id, projectAvailability);
         if (availability !== 'available') throw new ProjectError(409, 'The active project is unavailable.');
-        adapter = projectInspection(chatAdapter(), projects, project);
+        adapter = projectInspection(chatAdapter(), projects, project, res.locals.proposeDiagnostic);
       } else {
         adapter = chatAdapter();
       }

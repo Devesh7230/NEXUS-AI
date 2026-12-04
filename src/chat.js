@@ -80,6 +80,7 @@ async function streamReply(url, body, reply) {
         const labels = {
           list_project_directory: 'List directory', count_project_files: 'Count files',
           search_project_files: 'Search project', read_project_file: 'Read file', unknown: 'Unknown tool',
+          propose_diagnostic: 'Propose diagnostic',
         };
         const states = {running: 'running', complete: 'complete', failed: 'failed'};
         const label = labels[event.activity.tool];

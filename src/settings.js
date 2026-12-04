@@ -1,6 +1,7 @@
 import './settings.css';
 import {usagePage, notificationsPage, monitoringForm} from './monitoring.js';
 import {projectsPage} from './projects.js';
+import {diagnosticsPanel} from './diagnostics.js';
 
 const dialog = document.getElementById('settingsDialog');
 const status = document.getElementById('settingsStatus');
@@ -16,7 +17,6 @@ const descriptions = {
   General: 'Manage the application through the settings sections.',
   Personalities: 'Personality settings will be available when the personality manager is implemented.',
   'Memory Management': 'Memory settings will be available when memory management is implemented.',
-  'Tools & Automation': 'Tool permissions will be available when agent tools are implemented.',
   'Voice & Audio': 'Speech model slots are listed under AI Models & Providers.',
   'Server & Network': 'NEXUS AI runs on the local loopback interface. Administrator access requires a direct local connection.',
 };
@@ -161,7 +161,10 @@ async function showSection(section) {
   }
   panel.replaceChildren(element('h3', section, {id: 'settingsPanelTitle'}));
   panel.setAttribute('aria-labelledby', 'settingsPanelTitle');
-  if (descriptions[section]) {
+  if (section === 'Tools & Automation') {
+    const data = await api('diagnostics');
+    if (version === renderVersion) diagnosticsPanel(panel, data, controls, () => showSection(section));
+  } else if (descriptions[section]) {
     panel.append(element('p', descriptions[section]));
   } else if (section === 'AI Models & Providers') {
     const data = await api('settings');

@@ -2,7 +2,7 @@ import {resolve} from 'node:path';
 import {loadEnv} from 'vite';
 
 export function loadConfig(mode, root = process.cwd()) {
-  const env = loadEnv(mode, root, 'NVIDIA_');
+  const env = loadEnv(mode, root, ['NVIDIA_', 'NEXUS_DIAGNOSTIC_WORKER_SHA256']);
   const apiKey = env.NVIDIA_API_KEY ?? '';
   const maxTokens = Number(env.NVIDIA_MAX_TOKENS ?? 4096);
   const thinking = env.NVIDIA_ENABLE_THINKING ?? 'true';
@@ -19,6 +19,7 @@ export function loadConfig(mode, root = process.cwd()) {
 
   return Object.freeze({
     databasePath: resolve(root, '.nexus', 'nexus.sqlite'),
+    diagnosticWorkerHash: env.NEXUS_DIAGNOSTIC_WORKER_SHA256?.toLowerCase(),
     provider: Object.freeze({
       id: 'nvidia-build',
       name: 'NVIDIA Build',
