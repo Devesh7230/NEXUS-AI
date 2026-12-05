@@ -22,7 +22,7 @@ export function createChatApi(mode, root, httpServer) {
         (origin && origin !== `http://${host}`)) {
       return res.status(403).json({error: 'Chat requests must come from the local NEXUS AI app.'});
     }
-    if (['POST', 'PUT'].includes(req.method) && !req.is('application/json')) {
+    if (['POST', 'PUT', 'PATCH'].includes(req.method) && !req.is('application/json')) {
       return res.status(415).json({error: 'Chat requests must use JSON.'});
     }
     next();

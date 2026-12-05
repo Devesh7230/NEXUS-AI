@@ -27,9 +27,14 @@ export function mountSavedChats(api, db, adapter, signedIn, pickFolder = pickPro
   const profile = () => JSON.parse(readProfile.get()?.profile ?? '{}');
 
   api.get('/api/admin/memory', (_req, res) => res.json(profile()));
-  api.put('/api/admin/memory', (req, res) => {
-    const memory = {};
-    for (const key of Object.keys(memoryFields)) {
+  function saveMemory(req, res) {
+    const partial = req.method === 'PATCH';
+    const keys = partial ? Object.keys(req.body ?? {}) : Object.keys(memoryFields);
+    if (!keys.length || keys.some(key => !Object.hasOwn(memoryFields, key))) {
+      return res.status(400).json({error: 'Choose valid memory fields.'});
+    }
+    const memory = partial ? profile() : {};
+    for (const key of keys) {
       const value = req.body?.[key];
       if (typeof value !== 'string' || value.length > 2000) {
         return res.status(400).json({error: 'Each memory field must have at most 2,000 characters.'});
@@ -38,7 +43,9 @@ export function mountSavedChats(api, db, adapter, signedIn, pickFolder = pickPro
     }
     writeProfile.run(JSON.stringify(memory));
     res.json(memory);
-  });
+  }
+  api.put('/api/admin/memory', saveMemory);
+  api.patch('/api/admin/memory', saveMemory);
 
   const listChats = db.prepare(`
     SELECT c.id, COALESCE(o.title, substr(first.prompt, 1, 60), 'New chat') AS title,

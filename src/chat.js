@@ -5,8 +5,7 @@ const input = document.getElementById('composerInput');
 const transcript = document.getElementById('chatTranscript');
 const stage = transcript.parentElement;
 const status = document.getElementById('chatStatus');
-const editDialog = document.getElementById('editMessageDialog');
-const editForm = editDialog.querySelector('form');
+const editForm = document.getElementById('editMessageTemplate').content.firstElementChild.cloneNode(true);
 const signIn = document.getElementById('adminSignIn');
 const signOut = document.getElementById('adminSignOut');
 const savedChats = document.getElementById('savedChats');
@@ -21,8 +20,10 @@ const sidebar = document.getElementById('chatSidebar');
 const sidebarToggle = document.getElementById('chatSidebarToggle');
 const sidebarPanel = document.getElementById('chatSidebarPanel');
 const sidebarProfile = document.getElementById('chatSidebarProfile');
+const accountMenu = document.getElementById('chatAccountMenu');
 const newChat = document.getElementById('newSavedChat');
 const memory = document.getElementById('editChatMemory');
+const personality = document.getElementById('editChatPersonality');
 const adminDialog = document.getElementById('adminDialog');
 const memoryDialog = document.getElementById('memoryDialog');
 const projectControl = document.getElementById('projectFolderControl');
@@ -32,7 +33,7 @@ const projectPick = document.getElementById('pickProjectFolder');
 const projectName = document.getElementById('chatProjectName');
 const encoder = new TextEncoder();
 let guestTurnId = 0;
-let editingTurn;
+let editingMessage;
 let signedIn = false;
 let activeChat = null;
 let chats = [];
@@ -63,7 +64,7 @@ function setBusy(busy) {
   if (busy) form.dataset.busy = 'true';
   else delete form.dataset.busy;
   input.readOnly = busy;
-  for (const control of [signIn, signOut, newChat, memory, projectToggle, projectPick, ...sidebar.querySelectorAll('[data-chat-id]')]) {
+  for (const control of [signIn, signOut, newChat, memory, personality, sidebarProfile, projectToggle, projectPick, ...sidebar.querySelectorAll('[data-chat-id]')]) {
     control.disabled = busy;
   }
   for (const button of transcript.querySelectorAll('[data-message-action]:not([data-message-action="copy"])')) {
@@ -118,7 +119,7 @@ function setSignedIn(value) {
   signedIn = value;
   signIn.hidden = value;
   historyStatus.hidden = value;
-  for (const control of [signOut, newChat, memory, sidebarProfile]) control.hidden = !value;
+  for (const control of [newChat, sidebarProfile]) control.hidden = !value;
 }
 
 function historyEntry({id, title, pinned, locked}) {
@@ -208,6 +209,7 @@ function updateConversationLayout() {
 }
 
 function clearTranscript() {
+  closeMessageEditor();
   transcript.replaceChildren();
   updateConversationLayout();
   input.value = '';
@@ -271,7 +273,21 @@ async function withControls(action) {
 }
 
 signIn.addEventListener('click', () => adminDialog.showModal());
+sidebarProfile.addEventListener('click', () => {
+  if (accountMenu.matches(':popover-open')) {
+    accountMenu.hidePopover();
+    return;
+  }
+  accountMenu.showPopover({source: sidebarProfile});
+  const anchor = sidebarProfile.getBoundingClientRect();
+  accountMenu.style.left = Math.min(anchor.left, Math.max(8, innerWidth - accountMenu.offsetWidth - 8)) + 'px';
+  accountMenu.style.top = Math.max(8, anchor.top - accountMenu.offsetHeight - 8) + 'px';
+});
+accountMenu.addEventListener('toggle', () => {
+  sidebarProfile.setAttribute('aria-expanded', String(accountMenu.matches(':popover-open')));
+});
 signOut.addEventListener('click', () => withControls(async () => {
+  accountMenu.hidePopover();
   await adminRequest('/logout', 'POST');
   setSignedIn(false);
   activeChat = null;
@@ -393,9 +409,12 @@ for (const dialog of [adminDialog, memoryDialog]) {
           await loadChats();
         });
       } else {
-        await adminRequest('/memory', 'PUT', data);
+        const personalityOnly = document.getElementById('memoryFields').hidden;
+        const names = personalityOnly ? ['personality', 'prompt'] : ['name', 'work', 'preferences'];
+        const changes = Object.fromEntries(names.map(name => [name, data[name]]));
+        await adminRequest('/memory', 'PATCH', changes);
         dialog.close();
-        showStatus('Memory saved.');
+        showStatus(personalityOnly ? 'Personality saved.' : 'Memory saved.');
       }
     } catch (error) {
       fields.querySelector('[role=status]').textContent = error.message;
@@ -405,12 +424,23 @@ for (const dialog of [adminDialog, memoryDialog]) {
   });
 }
 
-memory.addEventListener('click', () => withControls(async () => {
-  const profile = await adminRequest('/memory');
-  const fields = memoryDialog.querySelector('form');
-  for (const [key, value] of Object.entries(profile)) fields.elements.namedItem(key).value = value;
-  memoryDialog.showModal();
-}));
+function showAccountSettings(personalityOnly) {
+  accountMenu.hidePopover();
+  return withControls(async () => {
+    const profile = await adminRequest('/memory');
+    const fields = memoryDialog.querySelector('form');
+    for (const [key, value] of Object.entries(profile)) fields.elements.namedItem(key).value = value;
+    document.getElementById('memoryDialogTitle').textContent = personalityOnly ? 'Personality' : 'Settings';
+    document.getElementById('accountSettingsNav').hidden = personalityOnly;
+    document.getElementById('memorySectionTitle').hidden = personalityOnly;
+    document.getElementById('memoryFields').hidden = personalityOnly;
+    document.getElementById('personalityFields').hidden = !personalityOnly;
+    memoryDialog.showModal();
+  });
+}
+
+memory.addEventListener('click', () => showAccountSettings(false));
+personality.addEventListener('click', () => showAccountSettings(true));
 
 withControls(async () => {
   const session = await adminRequest('/session');
@@ -527,6 +557,7 @@ async function submitMessage(text, replaceTurnId) {
     showStatus('Open or create a saved chat first.');
     return;
   }
+  closeMessageEditor();
   setBusy(true);
   const firstMessage = transcript.childElementCount === 0;
   const userMessage = {role: 'user', content: text};
@@ -577,20 +608,39 @@ transcript.addEventListener('click', async event => {
   const text = pair[0].querySelector('p').textContent;
   const hasLaterMessages = Boolean(pair[1].nextElementSibling);
   if (messageAction === 'edit') {
-    editingTurn = id;
-    editForm.elements.prompt.value = text;
-    document.getElementById('editMessageNote').hidden = !hasLaterMessages;
-    editDialog.showModal();
+    closeMessageEditor();
+    editingMessage = message;
+    message.dataset.editing = 'true';
+    message.append(editForm);
+    const field = editForm.elements.prompt;
+    field.value = text;
+    editForm.querySelector('.edit-message-note').hidden = !hasLaterMessages;
+    field.focus();
+    field.setSelectionRange(text.length, text.length);
   } else if (!hasLaterMessages || window.confirm('Retry this reply? Later messages will be removed once the new reply finishes.')) {
     submitMessage(text, id);
   }
 });
 
-editForm.querySelector('[data-close]').addEventListener('click', () => editDialog.close());
+function closeMessageEditor(restoreFocus = false) {
+  if (!editingMessage) return;
+  const message = editingMessage;
+  delete message.dataset.editing;
+  editingMessage = null;
+  editForm.remove();
+  if (restoreFocus) message.querySelector('[data-message-action="edit"]').focus();
+}
+
+editForm.querySelector('[data-close]').addEventListener('click', () => closeMessageEditor(true));
+editForm.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeMessageEditor(true);
+  }
+});
 editForm.addEventListener('submit', event => {
   event.preventDefault();
   const text = editForm.elements.prompt.value.trim();
   if (!text) return;
-  editDialog.close();
-  submitMessage(text, editingTurn);
+  submitMessage(text, Number(editingMessage.dataset.turnId));
 });

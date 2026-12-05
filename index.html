@@ -879,7 +879,7 @@
           </svg>
           New Chat
         </button>
-        <nav class="chat-sidebar-history" aria-labelledby="conversationHeading">
+        <nav class="chat-sidebar-history" aria-label="Saved chats">
           <details id="pinnedChatSection" open hidden>
             <summary>Pinned</summary>
             <ul id="pinnedChats"></ul>
@@ -888,35 +888,55 @@
             <summary>Projects</summary>
             <div id="projectChats"></div>
           </details>
-          <h2 id="conversationHeading">History</h2>
-          <p id="conversationHistoryStatus">Sign in to open saved chats.</p>
-          <ul id="savedChats"></ul>
+          <details open>
+            <summary>History</summary>
+            <p id="conversationHistoryStatus">Sign in to open saved chats.</p>
+            <ul id="savedChats"></ul>
+          </details>
         </nav>
-        <button id="editChatMemory" type="button" hidden>Memory</button>
-        <button id="adminSignOut" type="button" hidden>Sign out</button>
       </div>
-      <div class="chat-sidebar-profile" id="chatSidebarProfile" aria-label="Devesh Yadav" hidden>
+      <button class="chat-sidebar-profile" id="chatSidebarProfile" type="button"
+        aria-label="Devesh Yadav, Admin account" aria-expanded="false" aria-controls="chatAccountMenu" hidden>
         <span class="chat-sidebar-initial" aria-hidden="true">DY</span>
-        <span class="chat-sidebar-name">Devesh Yadav</span>
-      </div>
+        <span class="chat-sidebar-name">Devesh Yadav <small>Admin</small></span>
+      </button>
     </aside>
+    <div id="chatAccountMenu" class="chat-actions chat-account-menu" popover>
+      <button id="editChatMemory" type="button">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4"/>
+        </svg>
+        Settings
+      </button>
+      <button id="editChatPersonality" type="button">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/>
+        </svg>
+        Personality
+      </button>
+      <button id="adminSignOut" type="button">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 4H5v16h5m3-8h8m-4-4 4 4-4 4"/>
+        </svg>
+        Sign out
+      </button>
+    </div>
     <div id="chatActions" class="chat-actions" popover>
       <button type="button" data-action="rename">Rename</button>
       <button type="button" data-action="lock">Lock</button>
       <button type="button" data-action="delete">Delete</button>
     </div>
     <main class="stage">
-      <dialog id="editMessageDialog" class="chat-dialog" aria-labelledby="editMessageHeading">
-        <form>
-          <h2 id="editMessageHeading">Edit message</h2>
-          <label>Message <textarea name="prompt" rows="5" maxlength="16000" required></textarea></label>
-          <p id="editMessageNote" hidden>Sending this edit replaces the messages that follow it when the new reply finishes.</p>
-          <div class="chat-controls">
-            <button type="submit">Send edit</button>
+      <template id="editMessageTemplate">
+        <form class="inline-message-editor" aria-label="Edit message">
+          <textarea name="prompt" rows="2" maxlength="16000" required aria-label="Message"></textarea>
+          <p class="edit-message-note" hidden>Sending this edit replaces the messages that follow it when the new reply finishes.</p>
+          <div class="inline-edit-actions">
             <button type="button" data-close>Cancel</button>
+            <button type="submit">Send</button>
           </div>
         </form>
-      </dialog>
+      </template>
       <header class="masthead">
         <div class="avatar" aria-hidden="true"></div>
         <h1 class="greeting" id="greeting">Good morning, Rosalie</h1>
@@ -994,21 +1014,31 @@
           </div>
         </form>
       </dialog>
-      <dialog id="memoryDialog" class="chat-dialog" aria-labelledby="memoryDialogTitle">
-        <form id="chatMemoryForm">
-          <h2 id="memoryDialogTitle">Long-term memory</h2>
-          <p>Saved details are sent to NVIDIA as context in your saved chats.</p>
-          <label>Your name <input name="name" maxlength="2000" /></label>
-          <label>Your work <textarea name="work" maxlength="2000"></textarea></label>
-          <label>Your preferences <textarea name="preferences" maxlength="2000"></textarea></label>
-          <label>AI personality <textarea name="personality" maxlength="2000"></textarea></label>
-          <label>Standing prompt <textarea name="prompt" maxlength="2000"></textarea></label>
-          <p role="status"></p>
-          <div class="chat-controls">
-            <button type="submit">Save memory</button>
-            <button type="button" data-close>Cancel</button>
-          </div>
-        </form>
+      <dialog id="memoryDialog" class="chat-dialog account-settings" aria-labelledby="memoryDialogTitle">
+        <h2 id="memoryDialogTitle">Settings</h2>
+        <div class="account-settings-content">
+          <nav aria-label="Settings sections" id="accountSettingsNav">
+            <span aria-current="page">Memory</span>
+          </nav>
+          <form id="chatMemoryForm">
+            <h3 id="memorySectionTitle">Long-term memory</h3>
+            <p>Saved details are sent to NVIDIA as context in your saved chats.</p>
+            <div class="account-settings-fields" id="memoryFields">
+              <label>Your name <input name="name" maxlength="2000" /></label>
+              <label>Your work <textarea name="work" maxlength="2000"></textarea></label>
+              <label>Your preferences <textarea name="preferences" maxlength="2000"></textarea></label>
+            </div>
+            <div class="account-settings-fields" id="personalityFields" hidden>
+              <label>AI personality <textarea name="personality" maxlength="2000"></textarea></label>
+              <label>Standing prompt <textarea name="prompt" maxlength="2000"></textarea></label>
+            </div>
+            <p role="status"></p>
+            <div class="chat-controls">
+              <button type="submit">Save</button>
+              <button type="button" data-close>Cancel</button>
+            </div>
+          </form>
+        </div>
       </dialog>
     </main>
 
