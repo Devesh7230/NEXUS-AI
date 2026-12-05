@@ -37,6 +37,20 @@ export function createChatApi(mode, root, httpServer) {
   api.post('/api/admin/login', admin.login);
   api.post('/api/admin/logout', admin.logout);
   api.use('/api/admin', admin.requireAdmin);
+  const readNotepad = db.prepare('SELECT body FROM admin_notepad WHERE id = 1');
+  const saveNotepad = db.prepare(`
+    INSERT INTO admin_notepad (id, body) VALUES (1, ?)
+    ON CONFLICT(id) DO UPDATE SET body = excluded.body
+  `);
+  api.get('/api/admin/notepad', (_req, res) => res.json({body: readNotepad.get()?.body ?? ''}));
+  api.put('/api/admin/notepad', (req, res) => {
+    const {body} = req.body ?? {};
+    if (typeof body !== 'string' || body.length > 20_000) {
+      return res.status(400).json({error: 'Notes can contain up to 20,000 characters.'});
+    }
+    saveNotepad.run(body);
+    res.json({saved: true});
+  });
   mountSavedChats(api, db, adapter, admin.signedIn, undefined, admin.verifyPassword);
 
   api.use(['/api/chat', '/api/admin'], (error, _req, res, next) => {

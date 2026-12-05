@@ -258,6 +258,10 @@ body:has(.stage.has-conversation) :is(.tweaks-opener, .tweaks-panel, .tweaks-too
 .chat-dialog p { margin: 0; }
 .chat-dialog p:empty { display: none; }
 
+#notepadDialog.glass { width: min(38rem, calc(100vw - 2rem)); }
+#notepadDialog textarea { width: 100%; min-height: 8rem; max-height: 52dvh; resize: vertical; }
+#notepadDialog [role="status"] { color: #b7c3df; font-size: 0.85rem; }
+
 .project-activity-button.glass {
   position: fixed;
   right: max(12px, env(safe-area-inset-right));

@@ -25,6 +25,13 @@ const sidebarPanel = document.getElementById('chatSidebarPanel');
 const sidebarProfile = document.getElementById('chatSidebarProfile');
 const leo = sidebar.querySelector('leo-mascot');
 const accountMenu = document.getElementById('chatAccountMenu');
+const notepadButton = document.getElementById('openNotepad');
+const notepad = document.getElementById('notepadDialog');
+const notes = notepad.querySelector('textarea');
+const notesStatus = notepad.querySelector('[role="status"]');
+let savedNotes = '';
+let notesTimer;
+let savingNotes;
 const newChat = document.getElementById('newSavedChat');
 const memory = document.getElementById('editChatMemory');
 const personality = document.getElementById('editChatPersonality');
@@ -77,7 +84,7 @@ function setBusy(busy) {
   if (busy) form.dataset.busy = 'true';
   else delete form.dataset.busy;
   input.readOnly = busy;
-  for (const control of [signIn, signOut, newChat, memory, personality, sidebarProfile, projectToggle, projectPick, ...sidebar.querySelectorAll('[data-chat-id]')]) {
+  for (const control of [signIn, signOut, newChat, memory, personality, notepadButton, sidebarProfile, projectToggle, projectPick, ...sidebar.querySelectorAll('[data-chat-id]')]) {
     control.disabled = busy;
   }
   for (const button of transcript.querySelectorAll('[data-message-action]:not([data-message-action="copy"])')) {
@@ -517,6 +524,55 @@ function showAccountSettings(personalityOnly) {
 
 memory.addEventListener('click', () => showAccountSettings(false));
 personality.addEventListener('click', () => showAccountSettings(true));
+
+function saveNotes() {
+  clearTimeout(notesTimer);
+  if (savingNotes) return savingNotes;
+  savingNotes = (async () => {
+    while (notes.value !== savedNotes) {
+      const body = notes.value;
+      notesStatus.textContent = 'Saving…';
+      await adminRequest('/notepad', 'PUT', {body});
+      savedNotes = body;
+    }
+    notesStatus.textContent = 'Saved locally.';
+    return true;
+  })().catch(error => {
+    notesStatus.textContent = 'Could not save your notes. ' + error.message;
+    return false;
+  }).finally(() => {
+    savingNotes = undefined;
+  });
+  return savingNotes;
+}
+
+async function closeNotepad() {
+  if (await saveNotes()) notepad.close();
+}
+
+notepadButton.addEventListener('click', () => {
+  accountMenu.hidePopover();
+  withControls(async () => {
+    const {body} = await adminRequest('/notepad');
+    savedNotes = notes.value = body;
+    notesStatus.textContent = '';
+    notepad.showModal();
+  });
+});
+notes.addEventListener('input', () => {
+  clearTimeout(notesTimer);
+  notesStatus.textContent = 'Waiting to save…';
+  notesTimer = setTimeout(saveNotes, 350);
+});
+notepad.querySelector('form').addEventListener('submit', event => {
+  event.preventDefault();
+  saveNotes();
+});
+document.getElementById('closeNotepad').addEventListener('click', closeNotepad);
+notepad.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeNotepad();
+});
 
 withControls(async () => {
   const session = await adminRequest('/session');
