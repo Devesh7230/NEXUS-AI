@@ -165,18 +165,38 @@ async function checkApi(production) {
     const {project: selection} = await add.json();
     assert.equal((await request(`projects/${selection.id}/active`, 'PUT', {})).status, 200);
     assert.equal((await (await request('diagnostics')).json()).available, true);
-    const proposed = await request('diagnostics/proposals', 'POST', {operation: 'powershell-version', args: {}});
-    assert.equal(proposed.status, 201);
-    const proposal = await proposed.json();
-    const approve = `diagnostics/${proposal.id}/approve`;
-    const result = await (await request(approve, 'POST', {digest: proposal.approvalDigest})).json();
-    assert.equal(result.state, 'exited');
-    assert.match(result.stdout, /\d+\.\d+/);
-    assert.equal((await request(approve, 'POST', {digest: proposal.approvalDigest})).status, 409);
-    const {history} = await (await request('diagnostics')).json();
-    assert.equal(history[0].state, 'exited');
-    assert.equal(history[0].stdout, undefined);
-    assert.equal(history[0].approvalDigest, null);
+    let previousDigest = '0'.repeat(64);
+    for (const [operation, output] of [
+      ['powershell-version', /^\d+\.\d+/],
+      ['powershell-edition', /^Desktop$/],
+    ]) {
+      const proposed = await request('diagnostics/proposals', 'POST', {operation, args: {}});
+      assert.equal(proposed.status, 201);
+      const proposal = await proposed.json();
+      assert.equal(proposal.approvalRequired, true);
+      const approve = `diagnostics/${proposal.id}/approve`;
+      assert.equal((await request(approve, 'POST', {digest: previousDigest})).status, 409);
+      const pending = await (await request('diagnostics')).json();
+      assert.equal(pending.history.find(run => run.id === proposal.id).state, 'proposed');
+      const approval = await request(approve, 'POST', {digest: proposal.approvalDigest});
+      assert.equal(approval.status, 200);
+      const result = await approval.json();
+      assert.equal(result.state, 'exited');
+      assert.equal(result.exitCode, 0);
+      assert.match(result.stdout.trim(), output);
+      assert.equal((await request(approve, 'POST', {digest: proposal.approvalDigest})).status, 409);
+      previousDigest = proposal.approvalDigest;
+
+      const {history} = await (await request('diagnostics')).json();
+      const run = history.find(item => item.id === proposal.id);
+      assert.equal(run.state, 'exited');
+      assert.equal(run.stdout, undefined);
+      assert.equal(run.approvalDigest, null);
+      const {events} = await (await request('audit')).json();
+      assert.deepEqual(events.filter(event => event.target === proposal.id).map(event => event.action), [
+        'diagnostic-finished', 'diagnostic-approved', 'diagnostic-proposed',
+      ]);
+    }
     writeFileSync(worker, 'tampered executable fixture');
     assert.equal((await (await request('diagnostics')).json()).available, false);
   } finally {

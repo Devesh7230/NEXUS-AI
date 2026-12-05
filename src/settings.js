@@ -1,7 +1,9 @@
 import './settings.css';
 import {usagePage, notificationsPage, monitoringForm} from './monitoring.js';
-import {projectsPage} from './projects.js';
+import {projectFolderPanel, projectsPage} from './projects.js';
 import {diagnosticsPanel} from './diagnostics.js';
+import {fileProposalsPanel} from './file-proposals.js';
+import {currentChatId, linkPickedProject} from './chat.js';
 
 const dialog = document.getElementById('settingsDialog');
 const status = document.getElementById('settingsStatus');
@@ -24,7 +26,6 @@ let setupRequired = false;
 let selected = 'General';
 let view = 'settings';
 let renderVersion = 0;
-let projectContextVersion = 0;
 
 function element(tag, text, attributes = {}) {
   const node = document.createElement(tag);
@@ -77,7 +78,6 @@ async function act(control, action) {
 }
 
 function showLogin(setup) {
-  showActiveProject(null);
   window.dispatchEvent(new Event('chat:auth-changed'));
   renderVersion++;
   setupRequired = setup;
@@ -115,30 +115,11 @@ async function showWorkspace() {
   const separatePage = view !== 'settings';
   nav.hidden = separatePage;
   workspace.classList.toggle('settings-wide', separatePage);
-  if (view !== 'projects') void refreshProjectContext();
   if (separatePage) await showAdminPage();
   else await showSection(selected);
 }
 
 const controls = {element, button, field, submitForm, api, status};
-
-function showActiveProject(project) {
-  projectContextVersion++;
-  const context = document.getElementById('chatProjectContext');
-  context.hidden = !project;
-  context.textContent = project ? `Active project · ${project.name}` : '';
-  context.title = project?.root ?? '';
-}
-
-async function refreshProjectContext() {
-  const version = ++projectContextVersion;
-  try {
-    const {project} = await api('projects/active');
-    if (version === projectContextVersion) showActiveProject(project);
-  } catch {
-    if (version === projectContextVersion) showActiveProject(null);
-  }
-}
 
 async function showAdminPage() {
   const version = ++renderVersion;
@@ -149,7 +130,7 @@ async function showAdminPage() {
   panel.replaceChildren();
   if (page === 'usage') usagePage(panel, data, controls, showAdminPage);
   else if (page === 'notifications') notificationsPage(panel, data.notifications, controls, showAdminPage);
-  else projectsPage(panel, data, controls, showAdminPage, showActiveProject);
+  else projectsPage(panel, data, controls, showAdminPage);
 }
 
 async function showSection(section) {
@@ -162,8 +143,12 @@ async function showSection(section) {
   panel.replaceChildren(element('h3', section, {id: 'settingsPanelTitle'}));
   panel.setAttribute('aria-labelledby', 'settingsPanelTitle');
   if (section === 'Tools & Automation') {
-    const data = await api('diagnostics');
-    if (version === renderVersion) diagnosticsPanel(panel, data, controls, () => showSection(section));
+    const [data, files] = await Promise.all([api('diagnostics'), api('file-proposals')]);
+    if (version === renderVersion) {
+      const refresh = () => showSection(section);
+      fileProposalsPanel(panel, files, controls, refresh);
+      diagnosticsPanel(panel, data, controls, refresh);
+    }
   } else if (descriptions[section]) {
     panel.append(element('p', descriptions[section]));
   } else if (section === 'AI Models & Providers') {
@@ -274,8 +259,7 @@ function editCredential(providerId) {
 }
 
 for (const section of sections) nav.append(button(section, () => showSection(section)));
-window.addEventListener('focus', refreshProjectContext);
-void refreshProjectContext();
+projectFolderPanel(api, () => openSettings('projects'), currentChatId, linkPickedProject);
 for (const opener of document.querySelectorAll('[data-admin-view]')) {
   opener.addEventListener('click', () => act(opener, () => openSettings(opener.dataset.adminView)));
 }

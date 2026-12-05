@@ -358,8 +358,9 @@
       }
 
       .add-btn {
+        width: 34px;
         height: 34px;
-        padding: 0 14px 0 11px;
+        padding: 0;
         border: 1px solid rgba(255, 255, 255, 0.1);
         border-radius: 999px;
         background: transparent;
@@ -368,7 +369,7 @@
         font-size: 14px;
         display: inline-flex;
         align-items: center;
-        gap: 7px;
+        justify-content: center;
         cursor: pointer;
         transition: background 0.15s, color 0.15s;
       }
@@ -430,23 +431,6 @@
         background: #333;
         color: #7c7c7c;
         cursor: default;
-      }
-
-      /* Hint */
-      .hint {
-        position: fixed;
-        left: 14px;
-        bottom: 12px;
-        z-index: 15;
-        margin: 0;
-        font-family: "Geist Mono", ui-monospace, Menlo, monospace;
-        font-weight: 600;
-        font-size: 11px;
-        line-height: 1;
-        letter-spacing: 0.02em;
-        color: var(--muted);
-        user-select: none;
-        pointer-events: none;
       }
 
       /* Tweaks opener & panel */
@@ -614,6 +598,16 @@
         font-size: 12px;
         user-select: none;
         cursor: default;
+      }
+
+      .tweak-motion-select {
+        max-width: 100%;
+        padding: 4px 6px;
+        border: 1px solid rgb(255 255 255 / 24%);
+        border-radius: 6px;
+        background: #181b26;
+        color: inherit;
+        font: inherit;
       }
 
       .tweak-val {
@@ -786,10 +780,6 @@
           max-height: 70vh;
         }
 
-        .hint {
-          bottom: max(22px, calc(env(safe-area-inset-bottom) + 10px));
-        }
-
         .tweaks-tooltip {
           display: none;
         }
@@ -805,16 +795,6 @@
 
         .thumb {
           height: 30px;
-        }
-      }
-
-      @media (max-width: 520px) {
-        .add-label {
-          display: none;
-        }
-
-        .add-btn {
-          padding: 0 9px;
         }
       }
 
@@ -918,22 +898,53 @@
       </div>
     </div>
 
+    <aside class="chat-sidebar" id="chatSidebar" aria-label="Chat sidebar">
+      <button type="button" class="chat-sidebar-brand" id="chatSidebarToggle"
+        aria-label="Expand NEXUS AI sidebar" aria-controls="chatSidebarPanel" aria-expanded="false">
+        <img class="chat-sidebar-wordmark" src="/Logo/NEXUS%20AI%20Gradient%20Logo.png" alt="">
+        <img class="chat-sidebar-logo" src="/Logo/Neon%20Orbit%20Ribbon%20N%20Logo.png" alt="">
+      </button>
+      <div class="chat-sidebar-panel" id="chatSidebarPanel" hidden>
+        <button type="button" class="chat-sidebar-terminal" id="launchTerminal" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="3"/>
+            <path d="m7 9 3 3-3 3m6 0h4"/>
+          </svg>
+          Launch Terminal
+        </button>
+        <button type="button" id="newConversation" disabled>New Chat</button>
+        <details class="chat-sidebar-project-tools" id="chatProjectTools" hidden>
+          <summary>Project tools</summary>
+          <button type="button" id="inspectProject" title="Send relevant project excerpts to NVIDIA for this turn" disabled>Inspect with NVIDIA</button>
+          <button type="button" id="draftFileChange" title="Draft one change for review without writing files" disabled>Draft a file change</button>
+        </details>
+        <nav class="chat-sidebar-history" aria-labelledby="conversationHeading">
+          <h2 id="conversationHeading">History</h2>
+          <p id="conversationHistoryStatus">Sign in through Settings to open saved chats.</p>
+          <ul id="conversationHistory"></ul>
+        </nav>
+      </div>
+      <div class="chat-sidebar-profile" aria-label="Devesh Yadav">
+        <span class="chat-sidebar-initial" aria-hidden="true">DY</span>
+        <span class="chat-sidebar-name">Devesh Yadav</span>
+      </div>
+    </aside>
     <main class="stage">
       <header class="masthead">
         <div class="avatar" aria-hidden="true"></div>
-        <h1 class="greeting" id="greeting">Good morning, Rosalie</h1>
+        <h1 class="greeting" id="greeting">Good morning, Devesh</h1>
       </header>
 
       <form class="composer glass" id="composerForm">
         <div id="savedChatControls" class="saved-chat-controls" hidden>
-          <select id="conversationPicker" aria-label="Conversation"></select>
-          <button type="button" id="newConversation">New conversation</button>
           <button type="button" id="olderMessages" hidden>Load older messages</button>
-          <button type="button" id="inspectProject" title="Allow relevant project excerpts to be sent to NVIDIA for this turn" disabled>Inspect project with NVIDIA</button>
         </div>
-        <p id="chatProjectContext" class="chat-project-context" hidden></p>
+        <div id="chatProjectContext" class="chat-project-context" hidden>
+          <span id="chatProjectName"></span>
+        </div>
         <section id="chatTranscript" aria-label="Conversation" tabindex="0" hidden></section>
         <p id="chatStatus" role="status" hidden></p>
+        <button id="chatReviewPending" class="chat-review-pending" type="button" hidden>Review pending request</button>
         <div class="composer-row">
           <svg class="composer-search" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2" />
@@ -949,13 +960,26 @@
           ></textarea>
         </div>
         <div class="composer-actions">
-          <button type="button" class="add-btn" id="addFilesBtn">
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M8 3.25v9.5M3.25 8h9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" />
-            </svg>
-            <span class="add-label">Add tabs or files</span>
-          </button>
-          <input type="file" id="hiddenFileInput" multiple class="hidden" aria-hidden="true" tabindex="-1" />
+          <div class="project-folder-control">
+            <button type="button" class="add-btn" id="projectFolderToggle" aria-label="Open project options"
+              aria-expanded="false" aria-controls="projectFolderPanel">
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3.25 8h9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                <path class="project-folder-plus" d="M8 3.25v9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+              </svg>
+            </button>
+            <div class="project-folder-panel glass" id="projectFolderPanel" hidden>
+              <button type="button" id="pickProjectFolder"
+                title="Link a folder to this chat and use its allowed project tools">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                </svg>
+                Add Project Folder
+              </button>
+              <p id="projectFolderStatus" role="status"></p>
+              <button type="button" id="projectFolderSignIn" hidden>Sign in to Projects</button>
+            </div>
+          </div>
           <div class="composer-right">
             <button type="button" class="mic-btn" id="micBtn" aria-label="Voice input">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -974,7 +998,50 @@
       </form>
     </main>
 
-    <p class="hint">click to scatter</p>
+    <dialog id="chatReviewDialog" class="chat-review-dialog glass" aria-labelledby="chatReviewTitle">
+      <header>
+        <h2 id="chatReviewTitle">Review request</h2>
+        <button id="chatReviewLater" type="button" autofocus>Later</button>
+      </header>
+      <div id="chatReviewDetails"></div>
+      <p id="chatReviewStatus" role="status"></p>
+      <div id="chatReviewActions" class="chat-review-actions" hidden>
+        <button id="chatReviewReject" type="button">Reject</button>
+        <button id="chatReviewApprove" type="button">Approve</button>
+      </div>
+    </dialog>
+    <dialog id="terminalDialog" class="terminal-dialog glass" aria-labelledby="terminalTitle">
+      <header class="terminal-header">
+        <div>
+          <h2 id="terminalTitle">Terminal</h2>
+          <p>Preview session · PowerShell output is simulated</p>
+        </div>
+        <button id="closeTerminal" type="button">Close</button>
+      </header>
+      <div class="terminal-session">
+        <p id="terminalDirectory"></p>
+        <p id="terminalExpiry"></p>
+        <p id="terminalStatus" role="status"></p>
+      </div>
+      <div class="terminal-actions">
+        <label for="terminalDemo">Demo</label>
+        <select id="terminalDemo">
+          <option value="version">PowerShell version</option>
+          <option value="error">Error output</option>
+        </select>
+        <button id="runTerminalDemo" type="button">Run demo</button>
+        <button id="cancelTerminalDemo" type="button" disabled>Cancel</button>
+        <button id="clearTerminalOutput" type="button">Clear output</button>
+        <button id="newTerminalSession" type="button">New session</button>
+      </div>
+      <pre id="terminalOutput" role="log" aria-label="Demo terminal output" tabindex="0"></pre>
+      <details class="terminal-history">
+        <summary>Execution history</summary>
+        <ol id="terminalHistory"></ol>
+      </details>
+    </dialog>
+    <p id="terminalNotice" class="terminal-sr-only" role="status"></p>
+
     <nav class="settings-open glass" aria-label="Administration">
       <button type="button" data-admin-view="projects">Projects</button>
       <button type="button" data-admin-view="usage">Usage &amp; Infrastructure</button>
@@ -1061,10 +1128,10 @@
         function updateGreeting() {
           const h = new Date().getHours();
           let text;
-          if (h >= 5 && h <= 11) text = 'Good morning, Rosalie';
-          else if (h >= 12 && h <= 16) text = 'Good afternoon, Rosalie';
-          else if (h >= 17 && h <= 21) text = 'Good evening, Rosalie';
-          else text = 'Still up, Rosalie?';
+          if (h >= 5 && h <= 11) text = 'Good morning, Devesh';
+          else if (h >= 12 && h <= 16) text = 'Good afternoon, Devesh';
+          else if (h >= 17 && h <= 21) text = 'Good evening, Devesh';
+          else text = 'Still up, Devesh?';
           greetingEl.textContent = text;
         }
         updateGreeting();
@@ -1073,8 +1140,6 @@
         const composerForm = document.getElementById('composerForm');
         const composerInput = document.getElementById('composerInput');
         const sendBtn = document.getElementById('sendBtn');
-        const addFilesBtn = document.getElementById('addFilesBtn');
-        const hiddenFileInput = document.getElementById('hiddenFileInput');
         const micBtn = document.getElementById('micBtn');
         let isComposing = false;
 
@@ -1103,20 +1168,6 @@
           composerForm.dispatchEvent(new CustomEvent('chat:submit', { bubbles: true, detail: { text } }));
           composerInput.value = '';
           syncComposerHeight();
-        });
-
-        addFilesBtn.addEventListener('click', () => {
-          hiddenFileInput.click();
-        });
-        hiddenFileInput.addEventListener('change', () => {
-          if (hiddenFileInput.files && hiddenFileInput.files.length > 0) {
-            const names = Array.from(hiddenFileInput.files).map((f) => f.name).join(', ');
-            const prefix = composerInput.value && !composerInput.value.endsWith(' ') ? ' ' : '';
-            composerInput.value += prefix + '[' + names + '] ';
-            syncComposerHeight();
-            composerInput.focus();
-            hiddenFileInput.value = '';
-          }
         });
 
         let activeRecognition = null;
@@ -2452,7 +2503,15 @@
 
         // ---------- Tap / Click Interaction ----------
         const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-        let reducedMotion = reducedMotionQuery.matches;
+        const motionPreferenceKey = 'wild-tab:animal-motion';
+        function loadMotionPreference() {
+          const saved = storageGet(motionPreferenceKey);
+          return saved === 'on' || saved === 'off' ? saved : 'system';
+        }
+        let motionPreference = loadMotionPreference();
+        const shouldReduceAnimalMotion = () =>
+          motionPreference === 'off' || (motionPreference === 'system' && reducedMotionQuery.matches);
+        let reducedMotion = shouldReduceAnimalMotion();
 
         canvas.addEventListener('pointerdown', (e) => {
           if (reducedMotion) return;
@@ -3673,6 +3732,27 @@
           const body = document.createElement('div');
           body.className = 'tweaks-body';
 
+          const motionRow = document.createElement('label');
+          motionRow.className = 'tweak-row';
+          const motionLabel = document.createElement('span');
+          motionLabel.className = 'tweak-label';
+          motionLabel.textContent = 'Animal motion';
+          const motionSelect = document.createElement('select');
+          motionSelect.id = 'animalMotionPreference';
+          motionSelect.className = 'tweak-motion-select';
+          motionSelect.add(new Option('Follow system', 'system'));
+          motionSelect.add(new Option('On', 'on'));
+          motionSelect.add(new Option('Off', 'off'));
+          motionSelect.value = motionPreference;
+          motionSelect.addEventListener('change', () => {
+            motionPreference = motionSelect.value;
+            if (motionPreference === 'system') storageRemove(motionPreferenceKey);
+            else storageSet(motionPreferenceKey, motionPreference);
+            updateAnimalMotion();
+          });
+          motionRow.append(motionLabel, motionSelect);
+          body.appendChild(motionRow);
+
           const allGroups = [
             { title: 'Movement', controls: MOVEMENT_CONTROLS },
             ...sp.groups,
@@ -3850,6 +3930,11 @@
 
         // Cross-tab sync
         window.addEventListener('storage', (e) => {
+          if (e.key === motionPreferenceKey || e.key === null) {
+            motionPreference = loadMotionPreference();
+            panelEl.querySelector('#animalMotionPreference').value = motionPreference;
+            updateAnimalMotion();
+          }
           if (e.key === 'wild-tab:tweaks:' + currentSpecies || e.key === 'wild-tab:animal') {
             window.location.reload();
           }
@@ -3891,16 +3976,22 @@
         });
 
         // ---------- Main Loop, Resize, Visibility, Reduced Motion ----------
+        const FIXED_STEP = 1 / 60;
+        const MAX_STEPS = 4;
         let rafId = null;
-        let lastTime = 0;
+        let lastTime = null;
         let acc = 0;
-        let isVisible = true;
+        let stillPending = false;
 
         function renderReducedStill() {
+          if (stillPending) return;
+          stillPending = true;
           const run = () => {
+            stillPending = false;
+            if (!reducedMotion || document.hidden) return;
             for (let s = 0; s < 240; s++) {
-              stepSimulation(1 / 60);
-              stepTrails(1 / 60);
+              stepSimulation(FIXED_STEP);
+              stepTrails(FIXED_STEP);
             }
             renderFrame();
           };
@@ -3913,27 +4004,24 @@
 
         function tick(now) {
           rafId = null;
-          if (reducedMotion || !isVisible) return;
-          if (!lastTime) lastTime = now;
-          const dt = Math.min(0.1, (now - lastTime) / 1000);
+          if (reducedMotion || document.hidden) return;
+          const dt = lastTime === null ? 0 : (now - lastTime) / 1000;
           lastTime = now;
 
-          acc += dt;
-          const FIXED = 1 / 60;
-          let steps = 0;
-          while (acc >= FIXED && steps < 4) {
-            stepSimulation(FIXED);
-            stepTrails(FIXED);
-            acc -= FIXED;
-            steps++;
+          // Drop excess elapsed time so a slow frame cannot build up simulation work.
+          acc = Math.min(acc + dt, FIXED_STEP * MAX_STEPS);
+          while (acc >= FIXED_STEP) {
+            stepSimulation(FIXED_STEP);
+            stepTrails(FIXED_STEP);
+            acc -= FIXED_STEP;
           }
           renderFrame();
           rafId = requestAnimationFrame(tick);
         }
 
         function startLoop() {
-          if (reducedMotion || !isVisible || rafId !== null) return;
-          lastTime = 0;
+          if (reducedMotion || document.hidden || rafId !== null) return;
+          lastTime = null;
           acc = 0;
           rafId = requestAnimationFrame(tick);
         }
@@ -3966,36 +4054,34 @@
         });
         ro.observe(canvas);
 
-        const io = new IntersectionObserver((entries) => {
-          isVisible = entries[0] ? entries[0].isIntersecting : true;
-          if (isVisible && !reducedMotion) startLoop();
-          else stopLoop();
-        });
-        io.observe(canvas);
-
-        const onMotionChange = (e) => {
-          reducedMotion = e.matches;
-          if (reducedMotion) {
+        // The canvas fills the viewport. Pause based on the page lifecycle.
+        function syncAnimation() {
+          if (document.hidden || reducedMotion) {
             stopLoop();
-            renderReducedStill();
+            if (reducedMotion && !document.hidden) renderReducedStill();
           } else {
             startLoop();
           }
-        };
+        }
+        document.addEventListener('visibilitychange', syncAnimation);
+        window.addEventListener('pagehide', stopLoop);
+        window.addEventListener('pageshow', syncAnimation);
+        function updateAnimalMotion() {
+          reducedMotion = shouldReduceAnimalMotion();
+          openerBtn.title = reducedMotion ? 'Animal motion is paused. Change it in Tweaks.' : 'Open Tweaks';
+          syncAnimation();
+        }
         if (reducedMotionQuery.addEventListener) {
-          reducedMotionQuery.addEventListener('change', onMotionChange);
+          reducedMotionQuery.addEventListener('change', updateAnimalMotion);
         } else if (reducedMotionQuery.addListener) {
-          reducedMotionQuery.addListener(onMotionChange);
+          reducedMotionQuery.addListener(updateAnimalMotion);
         }
 
-        if (reducedMotion) {
-          renderReducedStill();
-        } else {
-          startLoop();
-        }
+        updateAnimalMotion();
       })();
     </script>
     <script type="module" src="/src/chat.js"></script>
     <script type="module" src="/src/settings.js"></script>
+    <script type="module" src="/src/terminal.js"></script>
   </body>
 </html>

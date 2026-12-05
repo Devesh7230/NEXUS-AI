@@ -7,10 +7,60 @@ const availability = {
   changed: 'Directory changed',
 };
 
-export function projectsPage(panel, data, controls, refresh, activeContext) {
+export function projectFolderPanel(api, openProjects, currentChatId, linkProjectToChat) {
+  const toggle = document.getElementById('projectFolderToggle');
+  const panel = document.getElementById('projectFolderPanel');
+  const pick = document.getElementById('pickProjectFolder');
+  const message = document.getElementById('projectFolderStatus');
+  const signIn = document.getElementById('projectFolderSignIn');
+
+  function setOpen(open) {
+    panel.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? 'Close project options' : 'Open project options');
+    if (open && !pick.disabled) pick.focus();
+    if (!open) toggle.focus();
+  }
+
+  toggle.addEventListener('click', () => setOpen(panel.hidden));
+  panel.addEventListener('keydown', event => {
+    if (event.key === 'Escape') setOpen(false);
+  });
+  window.addEventListener('chat:auth-changed', () => {
+    signIn.hidden = true;
+    if (!pick.disabled) message.textContent = '';
+  });
+  signIn.addEventListener('click', async () => {
+    try { await openProjects(); }
+    catch (error) { message.textContent = error.message; }
+  });
+
+  pick.addEventListener('click', async () => {
+    const chatId = currentChatId();
+    pick.disabled = true;
+    signIn.hidden = true;
+    message.textContent = 'Waiting for the Windows folder picker…';
+    try {
+      const result = await api('projects/pick-folder', 'POST');
+      if (result) {
+        await linkProjectToChat(result.project, chatId);
+      }
+      message.textContent = '';
+      setOpen(false);
+    } catch (error) {
+      signIn.hidden = error.status !== 401;
+      message.textContent = error.status === 401
+        ? 'Sign in as administrator to select a project folder.'
+        : error.message;
+    } finally {
+      pick.disabled = false;
+    }
+  });
+}
+
+export function projectsPage(panel, data, controls, refresh) {
   const {element, button, field, submitForm, api, status} = controls;
   const active = data.projects.find(project => project.id === data.activeId);
-  activeContext(active ?? null);
   const manage = element('section');
   manage.append(element('h3', 'Registered projects'));
   panel.append(manage);
@@ -56,7 +106,7 @@ export function projectsPage(panel, data, controls, refresh, activeContext) {
       await refresh();
       status.textContent = 'Registration removed.';
     }));
-    entry.append(controlsRow);
+    entry.append(controlsRow, projectPermissions(project, controls, refresh));
     manage.append(entry);
   }
 
@@ -69,6 +119,41 @@ export function projectsPage(panel, data, controls, refresh, activeContext) {
     return;
   }
   browse(panel, active, controls);
+}
+
+function projectPermissions(project, {element, api, submitForm, status}, refresh) {
+  const details = element('details');
+  details.append(element('summary', 'AI permissions'));
+  const form = element('form');
+  const policy = project.policy;
+
+  function permission(labelText, checked) {
+    const label = element('label');
+    const input = element('input', '', {type: 'checkbox'});
+    input.checked = checked;
+    label.append(input, document.createTextNode(` ${labelText}`));
+    form.append(label);
+    return input;
+  }
+
+  const fileReads = permission('Read and search project files', policy.fileReads);
+  const fileDrafts = permission('Draft file changes in regular chat for review', policy.fileDrafts);
+  const gitSummary = permission('Share a local Git change summary with Nemotron', policy.gitSummary);
+  fileDrafts.disabled = !fileReads.checked;
+  fileReads.addEventListener('change', () => {
+    fileDrafts.disabled = !fileReads.checked;
+    if (fileDrafts.disabled) fileDrafts.checked = false;
+  });
+  form.append(element('p', 'File proposals require review. Git summaries contain change counts. Git account access and command execution are disabled.'));
+  submitForm(form, 'Save AI permissions', async () => {
+    await api(`projects/${project.id}/permissions`, 'PUT', {
+      fileReads: fileReads.checked, fileDrafts: fileDrafts.checked, gitSummary: gitSummary.checked, revision: policy.revision,
+    });
+    await refresh();
+    status.textContent = 'Project permissions saved.';
+  }, false);
+  details.append(form);
+  return details;
 }
 
 function browse(panel, project, controls) {

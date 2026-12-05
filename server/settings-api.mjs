@@ -1,9 +1,11 @@
 import express from 'express';
+import path from 'node:path';
 import {administratorAuth, localRequest} from './admin-auth.mjs';
 import {specialistSlots} from './model-settings.mjs';
 import {ProviderError} from './provider-errors.mjs';
 import {projectRoutes} from './projects.mjs';
 import {diagnosticRoutes, diagnosticService} from './diagnostics.mjs';
+import {fileProposalRoutes, fileProposalService} from './file-proposals.mjs';
 
 const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -14,6 +16,8 @@ export function settingsApi(db, registry, {models, secrets}, now, operations, pr
     log.run(action, target, details ? JSON.stringify(details) : null);
   const auth = administratorAuth(db, audit, now, operations?.review);
   const diagnostics = config && projects ? diagnosticService(db, config, projects, audit) : null;
+  const fileProposals = projects ? fileProposalService(projects, audit, now,
+    config?.databasePath ? path.dirname(config.databasePath) : undefined) : null;
 
   api.use(localRequest);
   api.use((req, res, next) => {
@@ -23,8 +27,13 @@ export function settingsApi(db, registry, {models, secrets}, now, operations, pr
     next();
   });
   if (conversations) api.use('/conversations', auth.requireAdmin, express.json({limit: '128kb'}), (req, res, next) => {
+    res.locals.chatSession = () => auth.sessionBinding(req);
     if (diagnostics && config.diagnosticWorkerHash) {
       res.locals.proposeDiagnostic = (input, projectId) => diagnostics.propose(input, () => auth.sessionBinding(req), projectId);
+    }
+    if (fileProposals) {
+      res.locals.proposeFile = (input, projectId, scope) =>
+        fileProposals.propose(input, projectId, () => auth.sessionBinding(req), scope);
     }
     next();
   }, conversations);
@@ -34,8 +43,9 @@ export function settingsApi(db, registry, {models, secrets}, now, operations, pr
   api.post('/login', asyncHandler(auth.login));
   api.use(auth.requireAdmin);
   api.post('/logout', auth.logout);
-  if (projects) api.use('/projects', projectRoutes(projects));
+  if (projects) api.use('/projects', projectRoutes(projects, auth, undefined, audit));
   if (diagnostics) api.use('/diagnostics', diagnosticRoutes(diagnostics, auth));
+  if (fileProposals) api.use('/file-proposals', fileProposalRoutes(fileProposals, auth));
   if (operations) {
     const {monitoring, review, diagnostics, providerId} = operations;
     api.get('/usage', (_req, res) => {

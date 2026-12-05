@@ -40,3 +40,27 @@ Phase 2 established the shared backend service and persistence. Phase 4 surfaces
 - Signed-in administrators can create and switch between conversations. Store prompts and replies in the existing local SQLite database and restore the selected conversation after refresh. Keep ordinary model context bounded and isolated by conversation. Signed-out chat remains temporary.
 - Provide a separate **Inspect project with NVIDIA** action. It authorizes only that turn to use the backend-resolved active project. Offer read-only directory listing, recursive counting, search, and bounded text excerpts through the existing Phase 5 filesystem service. A count is exact only when the permitted scan completes.
 - Send tool results to NVIDIA only during that authorized inspection. Preserve the inspection prompt and visible reply in the selected conversation while keeping inspection turns out of ordinary model context. Filesystem writes, command execution, and long-term memory are outside this increment.
+
+## Phase 6 Increment 2 file proposal review
+
+- **Draft file change with NVIDIA** authorizes one review-only proposal for the active project during that turn. Apply the existing project-root, path, protected-file and ignore policies. Only bounded UTF-8 creates and modifications in existing directories are supported.
+- Freeze the proposed bytes and expected destination state, bind approval to their SHA-256 proposal digest, and show the diff and text metadata to the originating administrator session. Rejecting a proposal leaves project files unchanged.
+- Keep pending proposals in server memory for at most five minutes. Reject stale, expired and consumed proposals. A server restart invalidates pending proposals. Persist proposal and review events without storing file contents in the audit log.
+
+## Saved chat project access
+
+- Choosing a folder through the composer links its registered project to that saved chat. New chats start without a link and show project information only after a folder is chosen in that chat.
+- Messages in a linked chat can use read-only project tools against that registration. Recheck the registration and filesystem policy on each turn. Keep project turns and their context scoped to the same chat and project. Changing the globally selected project does not change an existing chat link.
+- Linked chats can draft file changes under their project policy. Each draft still requires its own review. Reviewed diagnostics keep their explicit proposal and approval workflow. Unregistering a project removes its chat links.
+
+## Project AI permissions
+
+- Linking a project to a chat makes file reads, review-only drafts, and aggregate local Git change counts available by default. Explicitly saved project permissions override these defaults. The explicit draft workflow remains available when file access is allowed.
+- Check the administrator session and project policy revision before using tools or forwarding results. Changes revoke the previous revision and exclude its turns from future model context. Existing transcripts stay visible to the administrator. Audit permission changes without storing file contents or credentials.
+- File proposals remain immutable. Changing permissions invalidates outstanding proposals. Existing-file changes are review-only. Git summaries run through the read-only snapshot inspector. Remote Git, account authentication, and arbitrary command execution remain disabled.
+- Proposals created through chat open an administrator review popup. It fetches the exact pending request using the existing authenticated API. The chat stream carries the proposal ID only. Approval uses the existing digest-bound endpoint. Later leaves the request pending and available from that chat while the page is open.
+
+## Approved creation of a new text file
+
+- **Approve and create** applies one new UTF-8 `.txt` file up to 16 KiB on supported Windows x64 local NTFS. The destination must have an existing parent directory and share the application's local staging volume. The approval does not authorize overwriting or modifying an existing file.
+- A fixed native Windows helper stages the reviewed bytes in trusted application data, verifies their SHA-256, pins destination directory identities, and publishes through a handle-relative rename with replacement disabled. Revalidate session, project, permissions and expiry before staging and before publication. Audit the actual outcome. A failed or unconfirmed attempt requires a fresh proposal.

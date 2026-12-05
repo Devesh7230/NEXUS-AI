@@ -7,6 +7,7 @@ import {createApi} from './server/api.mjs';
 
 export default defineConfig(({mode}) => {
   return {
+    publicDir: 'Public',
     plugins: [
       {
         name: 'nexus-chat-api',

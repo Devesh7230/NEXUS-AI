@@ -3,7 +3,7 @@ param(
     [string] $OutputPath
 )
 $ErrorActionPreference = 'Stop'
-$compiler = Join-Path $env:SystemRoot 'Microsoft.NETFramework644.0.30319csc.exe'
+$compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $source = Join-Path $PSScriptRoot 'DiagnosticWorker.cs'
 if (Test-Path -LiteralPath $OutputPath) { throw 'Choose a new output path.' }
 & $compiler /nologo /warnaserror /target:exe /platform:x64 "/out:$OutputPath" $source

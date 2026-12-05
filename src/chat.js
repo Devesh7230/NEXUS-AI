@@ -1,14 +1,24 @@
 import './chat.css';
+import {createChatReview} from './chat-review.js';
 
 const form = document.getElementById('composerForm');
 const input = document.getElementById('composerInput');
 const transcript = document.getElementById('chatTranscript');
 const status = document.getElementById('chatStatus');
 const controls = document.getElementById('savedChatControls');
-const picker = document.getElementById('conversationPicker');
+const sidebar = document.getElementById('chatSidebar');
+const sidebarToggle = document.getElementById('chatSidebarToggle');
+const sidebarPanel = document.getElementById('chatSidebarPanel');
+const conversationList = document.getElementById('conversationHistory');
+const conversationStatus = document.getElementById('conversationHistoryStatus');
+const wideLayout = window.matchMedia('(min-width: 1200px) and (min-height: 480px)');
 const create = document.getElementById('newConversation');
 const older = document.getElementById('olderMessages');
+const projectContext = document.getElementById('chatProjectContext');
+const projectName = document.getElementById('chatProjectName');
+const projectTools = document.getElementById('chatProjectTools');
 const inspect = document.getElementById('inspectProject');
+const draftFile = document.getElementById('draftFileChange');
 const history = [];
 const encoder = new TextEncoder();
 let signedIn = false;
@@ -16,6 +26,31 @@ let activeId = null;
 let previous = null;
 let busy = false;
 let refreshNeeded = false;
+let chatProject = null;
+const chatReview = createChatReview(currentChatId, showStatus);
+
+export function currentChatId() {
+  return activeId;
+}
+
+export function currentChatProject() {
+  return chatProject;
+}
+
+async function linkProjectToChat(project, expectedChat) {
+  if (!signedIn || activeId !== expectedChat) throw new Error('The active chat changed. Select the folder again in this chat.');
+  if (activeId === null) {
+    const conversation = await savedApi('', 'POST');
+    activeId = conversation.id;
+  }
+  await savedApi(`/${activeId}/project`, 'PUT', {projectId: project.id});
+  await loadSaved();
+}
+
+export async function linkPickedProject(project, expectedChat) {
+  if (busy) throw new Error('Wait for the current message to finish, then select the folder again.');
+  await run(() => linkProjectToChat(project, expectedChat), true);
+}
 
 function requestBody(userMessage) {
   const messages = [userMessage];
@@ -54,7 +89,7 @@ async function responseError(response) {
   return error;
 }
 
-async function streamReply(url, body, reply) {
+async function streamReply(url, body, reply, chatId) {
   const response = await fetch(url, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -75,12 +110,18 @@ async function streamReply(url, body, reply) {
     for (const line of lines) {
       const event = JSON.parse(line);
       if (event.error) throw new Error(event.error);
-      if (event.done) return text;
+      if (event.done) {
+        showStatus('');
+        return text;
+      }
       if (event.activity) {
+        chatReview.capture(chatId, event.activity);
         const labels = {
           list_project_directory: 'List directory', count_project_files: 'Count files',
           search_project_files: 'Search project', read_project_file: 'Read file', unknown: 'Unknown tool',
           propose_diagnostic: 'Propose diagnostic',
+          propose_file_change: 'Draft file change',
+          summarize_project_git: 'Summarize local Git changes',
         };
         const states = {running: 'running', complete: 'complete', failed: 'failed'};
         const label = labels[event.activity.tool];
@@ -97,9 +138,9 @@ async function streamReply(url, body, reply) {
   throw new Error('The response ended before completion.');
 }
 
-async function savedApi(path = '', method = 'GET') {
+async function savedApi(path = '', method = 'GET', body = {}) {
   const response = await fetch('/api/admin/conversations' + path, method === 'GET' ? {} : {
-    method, headers: {'Content-Type': 'application/json'}, body: '{}',
+    method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
   });
   if (!response.ok) throw await responseError(response);
   return response.status === 204 ? null : response.json();
@@ -118,11 +159,39 @@ function renderTurns(turns) {
   }
 }
 
-function renderPicker(list) {
-  picker.replaceChildren();
-  if (list.activeId === null) picker.add(new Option('No conversation selected', ''));
-  for (const conversation of list.conversations) picker.add(new Option(conversation.title, conversation.id));
-  picker.value = list.activeId ?? '';
+function renderConversationList(list) {
+  const selected = document.activeElement?.dataset.conversationId;
+  conversationList.replaceChildren();
+  conversationStatus.hidden = list.conversations.length > 0;
+  conversationStatus.textContent = 'No saved chats yet.';
+  for (const conversation of list.conversations) {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = conversation.title;
+    button.title = conversation.title;
+    button.dataset.conversationId = conversation.id;
+    if (conversation.id === list.activeId) button.setAttribute('aria-current', 'true');
+    button.addEventListener('click', () => run(async () => {
+      if (activeId !== conversation.id) {
+        await savedApi(`/${conversation.id}/active`, 'PUT');
+        await loadSaved();
+      }
+      showStatus('');
+      focusAfterSelection();
+    }));
+    item.append(button);
+    conversationList.append(item);
+    if (wideLayout.matches && selected === button.dataset.conversationId) button.focus();
+  }
+}
+
+function focusAfterSelection() {
+  if (wideLayout.matches) conversationList.querySelector('[aria-current]')?.focus();
+  else {
+    setSidebarExpanded(false);
+    input.focus();
+  }
 }
 
 async function loadSaved() {
@@ -130,8 +199,10 @@ async function loadSaved() {
   const page = list.activeId === null ? {turns: [], previous: null} : await savedApi(`/${list.activeId}/turns`);
   signedIn = true;
   activeId = list.activeId;
+  chatReview.refresh();
+  chatProject = page.project ?? null;
   previous = page.previous;
-  renderPicker(list);
+  renderConversationList(list);
   clearTranscript();
   renderTurns(page.turns);
 }
@@ -142,21 +213,30 @@ function temporaryChat() {
     for (const message of history) addMessage(message.role === 'user' ? 'You' : 'Nemotron', message.content);
   }
   signedIn = false;
+  chatProject = null;
   activeId = null;
+  chatReview.reset();
   previous = null;
-  picker.replaceChildren();
+  conversationList.replaceChildren();
+  conversationStatus.hidden = false;
+  conversationStatus.textContent = 'Sign in through Settings to open saved chats.';
+  window.dispatchEvent(new Event('chat:session-ended'));
 }
 
 function updateControls() {
-  controls.hidden = !signedIn;
   older.hidden = previous === null;
-  picker.disabled = busy;
-  create.disabled = busy;
+  controls.hidden = !signedIn || older.hidden;
+  for (const button of conversationList.querySelectorAll('button')) button.disabled = busy;
+  create.disabled = !signedIn || busy;
   older.disabled = busy;
-  inspect.disabled = !signedIn || busy || !input.value.trim();
+  projectContext.hidden = !signedIn || !chatProject;
+  projectName.textContent = chatProject ? `Active project · ${chatProject.name}` : '';
+  projectContext.title = chatProject?.root ?? '';
+  projectTools.hidden = projectContext.hidden;
+  inspect.disabled = draftFile.disabled = projectTools.hidden || busy || !input.value.trim();
 }
 
-async function run(action) {
+async function run(action, propagateError = false) {
   if (busy) return;
   busy = true;
   form.dataset.busy = 'true';
@@ -166,7 +246,8 @@ async function run(action) {
     await action();
   } catch (error) {
     if (error.status === 401) temporaryChat();
-    else showStatus(error.message);
+    if (propagateError) throw error;
+    if (error.status !== 401) showStatus(error.message);
   } finally {
     busy = false;
     delete form.dataset.busy;
@@ -180,24 +261,39 @@ async function run(action) {
 }
 
 input.addEventListener('input', updateControls);
-inspect.addEventListener('click', () => {
+function setSidebarExpanded(expanded) {
+  if (!expanded && sidebarPanel.contains(document.activeElement)) sidebarToggle.focus();
+  sidebar.classList.toggle('is-expanded', expanded);
+  sidebarToggle.setAttribute('aria-expanded', String(expanded));
+  sidebarToggle.setAttribute('aria-label', `${expanded ? 'Collapse' : 'Expand'} NEXUS AI sidebar`);
+  sidebarPanel.hidden = !expanded;
+}
+wideLayout.addEventListener('change', event => setSidebarExpanded(event.matches));
+setSidebarExpanded(wideLayout.matches);
+sidebarToggle.addEventListener('click', () => setSidebarExpanded(sidebarPanel.hidden));
+sidebar.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || sidebarPanel.hidden) return;
+  setSidebarExpanded(false);
+  sidebarToggle.focus();
+});
+function submitInspection(authorizeFileProposal) {
   const text = input.value.trim();
-  if (busy || !signedIn || !text) return;
+  if (busy || !signedIn || projectContext.hidden || !text) return;
   input.value = '';
   input.dispatchEvent(new Event('input'));
-  form.dispatchEvent(new CustomEvent('chat:submit', {detail: {text, inspect: true}}));
-});
+  form.dispatchEvent(new CustomEvent('chat:submit', {detail: {text, inspect: true, authorizeFileProposal,
+    projectId: chatProject.id}}));
+  if (!wideLayout.matches) setSidebarExpanded(false);
+  input.focus();
+}
+inspect.addEventListener('click', () => submitInspection(false));
+draftFile.addEventListener('click', () => submitInspection(true));
 create.addEventListener('click', () => run(async () => {
   await savedApi('', 'POST');
   await loadSaved();
   showStatus('');
-}));
-picker.addEventListener('change', () => run(async () => {
-  const id = Number(picker.value);
-  if (!id) return;
-  await savedApi(`/${id}/active`, 'PUT');
-  await loadSaved();
-  showStatus('');
+  if (!wideLayout.matches) setSidebarExpanded(false);
+  input.focus();
 }));
 older.addEventListener('click', () => run(async () => {
   const page = await savedApi(`/${activeId}/turns?before=${previous}`);
@@ -216,30 +312,32 @@ window.addEventListener('chat:auth-changed', () => {
 });
 
 form.addEventListener('chat:submit', ({detail}) => run(async () => {
-  const inspection = detail.inspect === true;
+  const explicitInspection = detail.inspect === true;
+  const projectId = explicitInspection ? detail.projectId : chatProject?.id ?? null;
+  const inspection = explicitInspection || projectId !== null;
   const userMessage = {role: 'user', content: detail.text};
   let prompt;
   let reply;
   try {
     if (inspection && !signedIn) throw new Error('Sign in as administrator to inspect a project.');
+    if (inspection && !projectId) throw new Error('Select a project before starting an inspection.');
     if (signedIn && activeId === null) {
       const conversation = await savedApi('', 'POST');
       activeId = conversation.id;
-      picker.add(new Option(conversation.title, conversation.id));
-      picker.value = conversation.id;
     }
     prompt = addMessage(inspection ? 'You · Project inspection' : 'You', userMessage.content);
     reply = addMessage('Nemotron');
     showStatus(inspection ? 'Inspecting the active project…' : 'Waiting for Nemotron…');
-    const url = signedIn ? `/api/admin/conversations/${activeId}/${inspection ? 'inspect' : 'chat'}` : '/api/chat';
-    const body = signedIn ? JSON.stringify({text: detail.text, ...(inspection ? {authorizeProjectInspection: true} : {})})
+    const url = signedIn ? `/api/admin/conversations/${activeId}/${explicitInspection ? 'inspect' : 'chat'}` : '/api/chat';
+    const body = signedIn ? JSON.stringify({text: detail.text, projectId, ...(explicitInspection ? {
+      authorizeProjectInspection: true, authorizeFileProposal: detail.authorizeFileProposal === true,
+    } : {})})
       : requestBody(userMessage);
-    const content = await streamReply(url, body, reply);
+    const content = await streamReply(url, body, reply, signedIn ? activeId : null);
     if (!signedIn) {
       history.push(userMessage, {role: 'assistant', content});
       if (history.length > 40) history.splice(0, history.length - 40);
     }
-    if (!inspection) showStatus('');
   } catch (error) {
     if (reply && !reply.textContent) {
       prompt.parentElement.remove();
@@ -253,6 +351,7 @@ form.addEventListener('chat:submit', ({detail}) => run(async () => {
   if (signedIn) {
     try { await loadSaved(); }
     catch (error) { if (error.status === 401) temporaryChat(); }
+    void chatReview.open();
   }
 }));
 

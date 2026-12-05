@@ -5,7 +5,8 @@ import {test} from 'node:test';
 import express from 'express';
 import {openDatabase} from './database.mjs';
 import {absoluteProjectPath, projectAvailability, registerRoot} from './project-files.mjs';
-import {projectRegistry} from './projects.mjs';
+import {projectRegistry, projectRoutes} from './projects.mjs';
+import {administratorAuth, localRequest} from './admin-auth.mjs';
 import {settingsApi} from './settings-api.mjs';
 import {createProviderRegistry, storedProviderSettings} from './providers.mjs';
 
@@ -26,6 +27,72 @@ function fixture() {
 }
 
 const expect = status => ({status});
+
+test('the folder picker only activates a validated native selection in the same administrator session', async t => {
+  const files = fixture();
+  const db = openDatabase(files.database);
+  const projects = projectRegistry(db);
+  files.file('Sample Project/readme.txt', 'sample');
+  files.file('AppData/private.txt', 'protected');
+  const auth = administratorAuth(db, () => {});
+  let picked = null;
+  let launches = 0;
+  let completeSelection;
+  const app = express();
+  app.use(localRequest, express.json());
+  app.post('/setup', auth.setup);
+  app.post('/logout', auth.requireAdmin, auth.logout);
+  app.use('/projects', auth.requireAdmin, projectRoutes(projects, auth, async () => {
+    launches++;
+    if (picked === 'wait') return new Promise(resolve => { completeSelection = resolve; });
+    return picked;
+  }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    db.close();
+    files.cleanup();
+  });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  let cookie;
+  const post = (route, body = {}, requestOrigin = origin) => fetch(origin + route, {
+    method: 'POST', headers: {'Content-Type': 'application/json', Origin: requestOrigin, ...(cookie ? {Cookie: cookie} : {})},
+    body: JSON.stringify(body),
+  });
+  const endpoint = '/projects/pick-folder';
+  assert.equal((await post(endpoint)).status, 401);
+  const setup = await post('/setup', {password: 'Disposable native picker password'});
+  assert.equal(setup.status, 201);
+  cookie = setup.headers.get('set-cookie').split(';')[0];
+  assert.equal((await post(endpoint, {}, 'http://example.test')).status, 403);
+  assert.equal((await post(endpoint, {root: files.at('Sample Project')})).status, 400);
+  assert.equal(launches, 0);
+  assert.equal((await post(endpoint)).status, 204);
+  assert.equal(projects.activeProject(), null);
+  picked = files.at('AppData');
+  assert.equal((await post(endpoint)).status, 403);
+  assert.equal(projects.activeProject(), null);
+  picked = files.at('Sample Project');
+  const selected = await (await post(endpoint)).json();
+  assert.equal(selected.project.name, 'Sample Project');
+  assert.equal(selected.project.active, true);
+  assert.equal((await (await post(endpoint)).json()).project.id, selected.project.id);
+  assert.equal((await projects.list()).projects.length, 1);
+  renameSync(picked, files.at('renamed'));
+  files.file('Sample Project/replacement.txt', 'different folder');
+  assert.equal((await post(endpoint)).status, 409);
+
+  picked = 'wait';
+  const pending = post(endpoint);
+  for (let i = 0; !completeSelection && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(completeSelection);
+  assert.equal((await post(endpoint)).status, 409);
+  assert.equal((await post('/logout')).status, 204);
+  completeSelection(files.at('renamed'));
+  assert.equal((await pending).status, 401);
+  assert.equal((await projects.list()).projects.length, 1);
+});
 
 test('Windows paths reject traversal, device paths, drive-relative paths, alternate streams and aliases', () => {
   assert.equal(absoluteProjectPath('E:/work/NEXUS AI/', 'win32'), 'E:\\work\\NEXUS AI');

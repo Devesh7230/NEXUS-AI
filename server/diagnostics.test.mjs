@@ -144,10 +144,15 @@ test('the model tool creates only a typed proposal and receives no local executi
     proposals++;
     assert.equal(projectId, selection.id);
     assert.deepEqual(input, {operation: 'powershell-edition', args: {}});
-    return {operation: input.operation, stdout: 'never-to-model', approvalDigest: 'never-to-model'};
+    return {id: '00000000-0000-0000-0000-000000000004', operation: input.operation,
+      stdout: 'never-to-model', approvalDigest: 'never-to-model'};
   });
   const chunks = [];
-  for await (const chunk of inspection.stream([{role: 'user', content: 'Propose the edition diagnostic'}], {})) chunks.push(chunk);
+  const activity = [];
+  for await (const chunk of inspection.stream([{role: 'user', content: 'Propose the edition diagnostic'}],
+    {onActivity: item => activity.push(item)})) chunks.push(chunk);
   assert.equal(proposals, 1);
   assert.deepEqual(chunks, ['Proposal awaiting approval.']);
+  assert.deepEqual(activity.at(-1), {tool: 'propose_diagnostic', status: 'complete',
+    proposalId: '00000000-0000-0000-0000-000000000004'});
 });

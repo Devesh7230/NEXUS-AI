@@ -1,0 +1,56 @@
+.terminal-dialog.glass {
+  box-sizing: border-box;
+  inset: 0;
+  margin: auto;
+  width: min(880px, calc(100vw - 32px));
+  height: min(620px, calc(100dvh - 32px));
+  padding: clamp(12px, 3vw, 22px);
+  overflow: auto;
+  border-radius: 20px;
+  background: rgb(19 22 31 / 93%);
+  color: #eef1fa;
+}
+
+.terminal-dialog[open] {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(5rem, 1fr) auto;
+  gap: 12px;
+}
+
+.terminal-dialog::backdrop { background: rgb(4 6 13 / 70%); }
+.terminal-dialog h2, .terminal-dialog p { margin: 0; }
+.terminal-dialog p { color: #bec7da; font-size: 0.86rem; overflow-wrap: anywhere; }
+.terminal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.terminal-header p { margin-top: 3px; }
+.terminal-session { display: grid; gap: 4px; }
+.terminal-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.terminal-dialog :is(button, select) {
+  padding: 6px 9px;
+  border: 1px solid rgb(255 255 255 / 19%);
+  border-radius: 8px;
+  background: #272d3d;
+  color: inherit;
+  font: inherit;
+}
+.terminal-dialog button:not(:disabled) { cursor: pointer; }
+.terminal-dialog button:not(:disabled):hover { background: #384360; }
+.terminal-dialog :disabled { opacity: 0.54; }
+.terminal-dialog :focus-visible { outline: 2px solid #a0baff; outline-offset: 2px; }
+
+#terminalOutput {
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 12px;
+  background: rgb(5 8 15 / 65%);
+  color: #dbe5ff;
+  font: 0.88rem/1.55 "Geist Mono", Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.terminal-error { color: #ffaab1; }
+.terminal-history { max-height: 22dvh; overflow: auto; }
+.terminal-history summary { cursor: pointer; }
+.terminal-history ol { margin: 6px 0 0; padding-left: 24px; color: #bec7da; }
+.terminal-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

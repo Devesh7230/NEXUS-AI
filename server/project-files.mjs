@@ -36,6 +36,7 @@ export const safeGitPath = value => Boolean(value && value.length <= 2048 &&
   value.split('/').length <= maxDepth && value.split('/').every(part =>
     safeName(part) && !/^(?:\.git|conin\$|conout\$|clock\$)$/i.test(part)));
 const forbiddenName = name => excludedNames.has(name.toLowerCase()) ||
+  /^\.nexus-create-/i.test(name) ||
   /^(?:\.env(?:[._-]|$)|env\.local$|(?:.*[._-])?(?:secrets?|credentials?)(?:[._-]|$))|\.(?:pem|key|pfx|p12|jks|kdbx)$/i.test(name);
 export const rootKey = value => windows ? value.toLowerCase() : value;
 const samePath = (a, b) => rootKey(a) === rootKey(b);
@@ -138,6 +139,7 @@ export async function projectAvailability(project) {
 
 async function safeNode(project, parts) {
   let stats = await checkRoot(project);
+  const identity = [`${stats.dev}:${stats.ino}`];
   let target = project.root;
   for (const [index, part] of parts.entries()) {
     if (!stats.isDirectory()) throw new ProjectError(404, 'The project path is missing.');
@@ -149,8 +151,9 @@ async function safeNode(project, parts) {
     const confirmed = await lstat(target, bigint);
     if (confirmed.isSymbolicLink() || !sameFile(stats, confirmed)) throw changed();
     if (index === parts.length - 1 && stats.isFile() && stats.nlink !== 1n) throw blocked();
+    identity.push(`${stats.dev}:${stats.ino}`);
   }
-  return {target, stats};
+  return {target, stats, identity};
 }
 
 async function readBytes(project, parts, node, limit) {
@@ -304,6 +307,25 @@ export async function readProjectFile(project, value) {
   } catch (error) { throw fileError(error); }
 }
 
+export async function fileProposalSnapshot(project, value, operation, limit) {
+  try {
+    const parts = relativeParts(value);
+    if (!parts.length) throw blocked();
+    const parent = parts.slice(0, -1);
+    const access = projectAccess(project);
+    const {node: directory} = await access.authorizedNode(parent);
+    if (!directory.stats.isDirectory()) throw blocked();
+    const {node} = await access.authorizedNode(parts, operation === 'create');
+    if (operation === 'create' && node) throw new ProjectError(409, 'The proposed file already exists.');
+    const bytes = node ? await readBytes(project, parts, node, limit) : null;
+    const confirmed = await safeNode(project, parent);
+    const identity = directory.identity;
+    const observed = node ? node.identity.slice(0, -1) : confirmed.identity;
+    if (identity.some((id, index) => id !== observed[index] || id !== confirmed.identity[index])) throw changed();
+    return {ancestors: identity, file: node?.identity.at(-1) ?? null, bytes};
+  } catch (error) { throw fileError(error); }
+}
+
 export async function countProjectFiles(project, value, signal) {
   const access = projectAccess(project);
   const folders = [relativeParts(value)];
@@ -332,7 +354,7 @@ export async function countProjectFiles(project, value, signal) {
   return {total, complete: !limited && !unavailable && !folders.length && !signal?.aborted, unavailable};
 }
 
-export async function searchProject(project, input, contents, signal) {
+export async function searchProject(project, input, contents, signal, allowContents = () => true) {
   if (typeof input !== 'string' || !input.trim() || input.length > 120) {
     throw new ProjectError(400, 'Enter search text between 1 and 120 characters.');
   }
@@ -358,6 +380,7 @@ export async function searchProject(project, input, contents, signal) {
           bytes += Number(node.stats.size);
           try {
             const {content} = await readText(project, entry.path.split('/'), node, searchFileBytes);
+            if (!allowContents(content)) { skipped++; return; }
             const offset = content.toLowerCase().indexOf(query);
             if (offset >= 0) {
               const start = content.lastIndexOf('\n', offset - 1) + 1;

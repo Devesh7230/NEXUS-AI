@@ -100,6 +100,13 @@ export function openDatabase(path) {
         id INTEGER PRIMARY KEY CHECK (id = 1),
         project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL
       );
+      CREATE TABLE IF NOT EXISTS project_ai_policies (
+        project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+        file_reads INTEGER NOT NULL CHECK (file_reads IN (0, 1)),
+        file_drafts INTEGER NOT NULL CHECK (file_drafts IN (0, 1)),
+        git_summary INTEGER NOT NULL CHECK (git_summary IN (0, 1)),
+        revision INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS conversations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         title TEXT NOT NULL DEFAULT 'New conversation',
@@ -119,6 +126,15 @@ export function openDatabase(path) {
       );
       CREATE INDEX IF NOT EXISTS conversation_turns_by_conversation
         ON conversation_turns (conversation_id, id);
+      CREATE TABLE IF NOT EXISTS conversation_projects (
+        conversation_id INTEGER PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS conversation_project_turns (
+        turn_id INTEGER PRIMARY KEY REFERENCES conversation_turns(id) ON DELETE CASCADE,
+        project_id INTEGER NOT NULL,
+        policy_revision INTEGER NOT NULL DEFAULT 0
+      );
       CREATE TABLE IF NOT EXISTS diagnostic_runs (
         id TEXT PRIMARY KEY,
         session_id TEXT NOT NULL,
@@ -132,6 +148,9 @@ export function openDatabase(path) {
         truncated INTEGER
       );
     `);
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('conversation_project_turns') WHERE name = 'policy_revision'").get()) {
+      db.exec('ALTER TABLE conversation_project_turns ADD COLUMN policy_revision INTEGER NOT NULL DEFAULT 0');
+    }
     return db;
   } catch (error) {
     db.close();
