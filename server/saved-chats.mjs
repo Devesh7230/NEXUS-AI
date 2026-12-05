@@ -70,7 +70,7 @@ export function mountSavedChats(api, db, adapter, signedIn, pickFolder = pickPro
     INSERT INTO saved_chat_options (chat_id, title, pinned, locked) VALUES (?, ?, ?, ?)
     ON CONFLICT(chat_id) DO UPDATE SET title = excluded.title, pinned = excluded.pinned, locked = excluded.locked
   `);
-  const deleteChatRows = ['saved_chat_turns', 'saved_chat_projects', 'saved_chat_options']
+  const deleteChatRows = ['saved_chat_turns', 'saved_chat_projects', 'saved_chat_options', 'saved_chat_activity']
     .map(table => db.prepare(`DELETE FROM ${table} WHERE chat_id = ?`));
   const deleteChat = db.prepare('DELETE FROM saved_chats WHERE id = ?');
 
@@ -124,6 +124,24 @@ export function mountSavedChats(api, db, adapter, signedIn, pickFolder = pickPro
   });
 
   const getProject = db.prepare('SELECT root, root_device, root_inode, after_turn FROM saved_chat_projects WHERE chat_id = ?');
+  const beginActivity = db.prepare(`
+    INSERT INTO saved_chat_activity (chat_id, tool, relative_path, status, created_at)
+    VALUES (?, ?, ?, 'started', ?)
+  `);
+  const finishActivity = db.prepare('UPDATE saved_chat_activity SET status = ? WHERE id = ?');
+  const activity = db.prepare(`
+    SELECT id, tool, relative_path AS path, status, created_at AS createdAt FROM saved_chat_activity
+    WHERE chat_id = ? AND id < ? ORDER BY id DESC LIMIT 51
+  `);
+  api.get('/api/admin/chats/:id/activity', requireUnlocked, (req, res) => {
+    const {id} = req.params;
+    if (!getProject.get(id)) return res.status(404).json({error: 'This chat has no attached project.'});
+    const before = req.query.before === undefined ? Number.MAX_SAFE_INTEGER : Number(req.query.before);
+    if (!Number.isSafeInteger(before) || before <= 0) return res.status(400).json({error: 'Invalid activity page.'});
+    const rows = activity.all(id, before);
+    const entries = rows.slice(0, 50);
+    res.json({entries, next: rows.length > 50 ? entries.at(-1).id : null});
+  });
   const attachProject = db.prepare(`
     INSERT INTO saved_chat_projects (chat_id, root, root_device, root_inode, after_turn)
     VALUES (?, ?, ?, ?, ?)
@@ -208,6 +226,9 @@ export function mountSavedChats(api, db, adapter, signedIn, pickFolder = pickPro
         return signedIn(req) && current?.root === project.root &&
           current.root_device === project.root_device && current.root_inode === project.root_inode &&
           current.after_turn === project.after_turn;
+      }, (tool, path) => {
+        const entry = beginActivity.run(id, tool, path, Date.now()).lastInsertRowid;
+        return status => finishActivity.run(status, entry);
       }) : adapter,
       save(reply) {
         if (replaceTurnId === undefined) return Number(saveTurn.run(id, prompt, reply).lastInsertRowid);

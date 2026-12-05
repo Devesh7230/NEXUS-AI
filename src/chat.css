@@ -258,6 +258,44 @@ body:has(.stage.has-conversation) :is(.tweaks-opener, .tweaks-panel, .tweaks-too
 .chat-dialog p { margin: 0; }
 .chat-dialog p:empty { display: none; }
 
+.project-activity-button.glass {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  z-index: 24;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 11px;
+  background: rgb(21 29 45 / 74%);
+  color: #c4d5ff;
+  cursor: pointer;
+}
+.project-activity-button:not([hidden]) { display: grid; place-items: center; }
+.project-activity-button:hover { color: #fff; }
+.project-activity-button:focus-visible { outline: 2px solid #a0baff; outline-offset: 2px; }
+#projectActivityEntries {
+  max-height: min(52dvh, 26rem);
+  overflow: auto;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+  scrollbar-width: thin;
+}
+#projectActivityEntries li {
+  display: grid;
+  gap: 3px;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+#projectActivityEntries li + li { border-top: 1px solid rgb(160 186 255 / 17%); }
+#projectActivityEntries small { color: #b7c3df; }
+@media (max-width: 920px) {
+  body:has(#projectActivityButton:not([hidden])) .stage .composer.glass {
+    width: min(var(--composer-w, 720px), calc(100vw - var(--rail-offset, 54px) - 100px));
+  }
+}
+
 .chat-sidebar {
   --sidebar-width: 54px;
   position: fixed;

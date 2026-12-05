@@ -1,8 +1,10 @@
 import {constants} from 'node:fs';
-import {access, lstat, open, opendir, realpath} from 'node:fs/promises';
+import {access, link, lstat, mkdir, open, opendir, realpath, rename, unlink} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
 import {homedir} from 'node:os';
 import path from 'node:path';
 import {ignored, parseIgnore} from './project-ignore.mjs';
+import {containsProjectSecret} from './project-secret-guard.mjs';
 
 const excludedNames = new Set([
   'node_modules', '.git', 'vendor', 'dist', 'build', 'coverage', '.next', '.venv', '__pycache__',
@@ -84,6 +86,7 @@ function checkRootPolicy(target) {
 function fileError(error) {
   if (error instanceof ProjectError) return error;
   if (['ENOENT', 'ENOTDIR'].includes(error.code)) return new ProjectError(404, 'The project path is missing.');
+  if (error.code === 'EEXIST') return new ProjectError(409, 'The destination already exists.');
   if (['EACCES', 'EPERM', 'ELOOP', 'ERR_ACCESS_DENIED'].includes(error.code)) {
     return new ProjectError(403, 'The project path is inaccessible.');
   }
@@ -236,6 +239,13 @@ function projectAccess(project) {
     return {node, rules};
   }
 
+  async function destination(parts, directory = false) {
+    const parent = parts.slice(0, -1);
+    const {node, rules} = await authorizedNode(parent);
+    if (!node.stats.isDirectory() || ignored(extend(rules, await localRules(parent)), parts, directory)) throw blocked();
+    return {parent, node, target: path.join(node.target, parts.at(-1))};
+  }
+
   async function entries(parts, onEntry, limit = maxDirectoryEntries, keepGoing = () => true) {
     const {node, rules} = await authorizedNode(parts);
     if (!node.stats.isDirectory()) throw new ProjectError(400, 'Select a directory.');
@@ -271,7 +281,7 @@ function projectAccess(project) {
     return {truncated, scanned, unavailable};
   }
 
-  return {authorizedNode, entries};
+  return {authorizedNode, destination, entries};
 }
 
 export async function listProjectDirectory(project, value) {
@@ -292,6 +302,95 @@ export async function readProjectFile(project, value) {
     const {node} = await projectAccess(project).authorizedNode(parts);
     return {path: parts.join('/'), ...await readText(project, parts, node, previewBytes)};
   } catch (error) { throw fileError(error); }
+}
+
+const editingProjects = new Set();
+const writeLimit = 1024 * 1024;
+
+export async function changeProjectFile(project, operation, args, verifyAccess) {
+  const key = rootKey(project.root);
+  if (editingProjects.has(key)) throw new ProjectError(409, 'Another file change is in progress in this folder.');
+  editingProjects.add(key);
+  let temporary;
+  try {
+    const parts = relativeParts(args.path);
+    if (!parts.length) throw blocked();
+    const access = projectAccess(project);
+    const destination = await access.destination(parts, operation === 'mkdir');
+    const checkParent = async () => {
+      const latest = await projectAccess(project).destination(parts, operation === 'mkdir');
+      if (!sameFile(destination.node.stats, latest.node.stats)) throw changed();
+      verifyAccess();
+    };
+    if (operation === 'mkdir') {
+      await checkParent();
+      await mkdir(destination.target);
+      return {path: args.path};
+    }
+
+    let original;
+    let originalStats;
+    let content = args.content;
+    if (operation !== 'create') {
+      const {node} = await access.authorizedNode(parts);
+      originalStats = node.stats;
+      original = await readBytes(project, parts, node, writeLimit);
+      let text;
+      try {
+        text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(original);
+      } catch {
+        throw new ProjectError(415, 'Only UTF-8 text files can be changed.');
+      }
+      if (binarySample.test(text) || containsProjectSecret(text)) throw blocked();
+      if (operation === 'edit') {
+        const start = text.indexOf(args.before);
+        if (!args.before || start < 0 || text.indexOf(args.before, start + 1) >= 0) {
+          throw new ProjectError(409, 'The old text must match exactly once. Read the file and use a unique excerpt.');
+        }
+        content = text.slice(0, start) + args.after + text.slice(start + args.before.length);
+      }
+    }
+
+    async function checkOriginal() {
+      const {node} = await projectAccess(project).authorizedNode(parts);
+      if (!sameFile(node.stats, originalStats)) throw changed();
+      const bytes = await readBytes(project, parts, node, writeLimit);
+      if (!bytes.equals(original)) throw changed();
+    }
+
+    if (operation === 'delete') {
+      await checkOriginal();
+      await checkParent();
+      await unlink(destination.target);
+      return {path: args.path};
+    }
+    if (Buffer.byteLength(content) > writeLimit) throw new ProjectError(413, 'This file exceeds the write limit.');
+    if (binarySample.test(content) || containsProjectSecret(content)) throw blocked();
+    await checkParent();
+    const stage = path.join(destination.node.target, '.nexus-create-' + randomUUID());
+    const handle = await open(stage, 'wx', originalStats ? Number(originalStats.mode & 0o777n) : 0o600);
+    temporary = stage;
+    try {
+      await handle.writeFile(content, 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    if (operation === 'edit') await checkOriginal();
+    await checkParent();
+    if (operation === 'create') await link(stage, destination.target);
+    else {
+      await rename(stage, destination.target);
+      temporary = undefined;
+    }
+    return {path: args.path, bytes: Buffer.byteLength(content)};
+  } catch (error) {
+    if (error instanceof ProjectError || error.name === 'ProviderError' || error.name === 'AbortError') throw error;
+    throw fileError(error);
+  } finally {
+    if (temporary) await unlink(temporary).catch(() => {});
+    editingProjects.delete(key);
+  }
 }
 
 export async function countProjectFiles(project, value, signal) {

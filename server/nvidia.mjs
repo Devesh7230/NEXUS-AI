@@ -99,7 +99,7 @@ export function createNvidiaProvider(config, request = fetch) {
             call.id += part.id ?? '';
             call.function.name += part.function?.name ?? '';
             call.function.arguments += part.function?.arguments ?? '';
-            if (call.id.length > 160 || call.function.name.length > 80 || call.function.arguments.length > 8192) {
+            if (call.id.length > 160 || call.function.name.length > 80 || call.function.arguments.length > 65536) {
               throw Error('Tool call exceeds limits');
             }
             calls.set(part.index, call);

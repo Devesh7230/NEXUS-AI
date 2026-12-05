@@ -35,6 +35,13 @@ const projectToggle = document.getElementById('projectFolderToggle');
 const projectPanel = document.getElementById('projectFolderPanel');
 const projectPick = document.getElementById('pickProjectFolder');
 const projectName = document.getElementById('chatProjectName');
+const activityButton = document.getElementById('projectActivityButton');
+const activityDialog = document.getElementById('projectActivityDialog');
+const activityStatus = document.getElementById('projectActivityStatus');
+const activityEntries = document.getElementById('projectActivityEntries');
+const activityOlder = document.getElementById('projectActivityOlder');
+let nextActivity;
+let activityRequest = 0;
 const encoder = new TextEncoder();
 let guestTurnId = 0;
 let editingMessage;
@@ -90,7 +97,57 @@ function showProject(name) {
   projectName.hidden = !name;
   projectName.textContent = name ?? '';
   projectName.title = name ? 'Project attached to this chat: ' + name : '';
+  activityButton.hidden = !name;
 }
+
+const activityLabels = {
+  list_project_directory: 'Listed directory',
+  count_project_files: 'Counted files',
+  search_project_files: 'Searched project',
+  read_project_file: 'Read file',
+  create_project_file: 'Created file',
+  edit_project_file: 'Edited file',
+  create_project_directory: 'Created directory',
+  delete_project_file: 'Deleted file',
+};
+
+async function loadActivity(before) {
+  const request = ++activityRequest;
+  activityOlder.disabled = true;
+  activityStatus.textContent = 'Loading project activity…';
+  try {
+    const page = await adminRequest('/chats/' + activeChat + '/activity' + (before ? '?before=' + before : ''));
+    if (request !== activityRequest) return;
+    if (!before) activityEntries.replaceChildren();
+    for (const entry of page.entries) {
+      const row = document.createElement('li');
+      const action = document.createElement('span');
+      action.textContent = (activityLabels[entry.tool] ?? 'Project operation') + (entry.path ? ' · ' + entry.path : '');
+      const detail = document.createElement('small');
+      const state = {completed: 'Completed', failed: 'Failed', started: 'Started'}[entry.status];
+      detail.textContent = state + ' · ' + new Date(entry.createdAt).toLocaleString();
+      row.append(action, detail);
+      activityEntries.append(row);
+    }
+    nextActivity = page.next;
+    activityOlder.hidden = !nextActivity;
+    activityStatus.textContent = activityEntries.childElementCount ? '' : 'No project activity yet.';
+  } catch (error) {
+    if (request === activityRequest) activityStatus.textContent = error.message;
+  } finally {
+    if (request === activityRequest) activityOlder.disabled = false;
+  }
+}
+
+activityButton.addEventListener('click', () => {
+  activityEntries.replaceChildren();
+  activityOlder.hidden = true;
+  activityDialog.showModal();
+  loadActivity();
+});
+activityOlder.addEventListener('click', () => loadActivity(nextActivity));
+document.getElementById('projectActivityClose').addEventListener('click', () => activityDialog.close());
+activityDialog.addEventListener('close', () => { activityRequest++; });
 
 projectToggle.addEventListener('click', () => setProjectMenu(projectPanel.hidden));
 projectControl.addEventListener('keydown', event => {
@@ -116,7 +173,7 @@ projectPick.addEventListener('click', () => {
     showStatus('Choose a folder in the Windows project picker.');
     const result = await adminRequest('/chats/' + activeChat + '/project/pick', 'POST');
     showProject(result.name);
-    showStatus(result.cancelled ? '' : 'Project attached. NVIDIA can read relevant files in this chat.');
+    showStatus(result.cancelled ? '' : 'Project attached. NEXUS can read and change files for tasks in this chat.');
     if (!result.cancelled) await refreshChats();
   }).then(() => projectToggle.focus());
 });
@@ -605,6 +662,7 @@ async function submitMessage(text, replaceTurnId) {
     showStatus(error.message);
   } finally {
     setBusy(false);
+    if (activityDialog.open) loadActivity();
   }
 }
 

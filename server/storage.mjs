@@ -32,6 +32,11 @@ export function openStorage(root) {
     CREATE TABLE IF NOT EXISTS long_term_memory (
       id INTEGER PRIMARY KEY CHECK (id = 1), profile TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS saved_chat_activity (
+      id INTEGER PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES saved_chats(id),
+      tool TEXT NOT NULL, relative_path TEXT, status TEXT NOT NULL, created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS saved_chat_activity_chat ON saved_chat_activity(chat_id, id);
   `);
   return db;
 }
