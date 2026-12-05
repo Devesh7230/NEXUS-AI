@@ -1,3 +1,19 @@
+.stage:not(.has-conversation) {
+  top: min(75%, calc(100% - 64px));
+  transform: translate(-50%, -50%);
+}
+
+.stage:not(.has-conversation) .composer-input {
+  max-height: min(200px, max(36px, calc(48dvh - 70px)));
+}
+
+.water-animal {
+  display: block;
+  width: min(clamp(231px, 63dvh, 448px), calc(100vw - var(--rail-offset, 54px) - 24px), max(66px, calc(75dvh - 9rem)));
+  height: auto;
+  pointer-events: auto;
+}
+
 .stage.has-conversation {
   top: max(64px, calc(env(safe-area-inset-top) + 56px));
   bottom: max(14px, env(safe-area-inset-bottom));
@@ -251,7 +267,7 @@ body:has(.stage.has-conversation) :is(.tweaks-opener, .tweaks-panel, .tweaks-too
   width: var(--sidebar-width);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
   padding: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom));
   border-right: 1px solid rgb(255 255 255 / 17%);
   background: rgb(17 20 29 / 65%);
@@ -420,8 +436,10 @@ body:has(.stage.has-conversation) :is(.tweaks-opener, .tweaks-panel, .tweaks-too
 .chat-account-menu button { display: flex; align-items: center; gap: 10px; }
 .chat-account-menu #adminSignOut { margin-top: 4px; }
 
+.chat-sidebar leo-mascot { grid-row: 3; }
+
 .chat-sidebar-profile {
-  grid-row: 3;
+  grid-row: 4;
   min-width: 0;
 }
 .chat-sidebar:not(.is-expanded) .chat-sidebar-profile { justify-content: center; padding-inline: 0; }
@@ -478,6 +496,7 @@ body:has(.stage.has-conversation) :is(.tweaks-opener, .tweaks-panel, .tweaks-too
 }
 
 @media (max-height: 350px) {
+  .chat-sidebar leo-mascot { --leo-size: 84px; }
   .chat-sidebar-panel { overflow-y: auto; }
   .chat-sidebar-history { flex-basis: 60px; }
 }

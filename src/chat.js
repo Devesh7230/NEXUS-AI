@@ -1,4 +1,6 @@
 import './chat.css';
+import './leo-mascot.js';
+import './water-animal.js';
 
 const form = document.getElementById('composerForm');
 const input = document.getElementById('composerInput');
@@ -21,6 +23,7 @@ const sidebar = document.getElementById('chatSidebar');
 const sidebarToggle = document.getElementById('chatSidebarToggle');
 const sidebarPanel = document.getElementById('chatSidebarPanel');
 const sidebarProfile = document.getElementById('chatSidebarProfile');
+const leo = sidebar.querySelector('leo-mascot');
 const accountMenu = document.getElementById('chatAccountMenu');
 const newChat = document.getElementById('newSavedChat');
 const memory = document.getElementById('editChatMemory');
@@ -49,6 +52,8 @@ function setSidebarExpanded(expanded) {
   sidebarToggle.setAttribute('aria-expanded', String(expanded));
   sidebarToggle.setAttribute('aria-label', `${expanded ? 'Collapse' : 'Expand'} NEXUS AI sidebar`);
   sidebarPanel.hidden = !expanded;
+  leo.hidden = !expanded;
+  if (expanded) leo.stretch();
 }
 
 wideLayout.addEventListener('change', event => setSidebarExpanded(event.matches));
@@ -580,16 +585,19 @@ async function submitMessage(text, replaceTurnId) {
   const prompt = addMessage('user', userMessage.content);
   const reply = addMessage('assistant');
   showStatus('Waiting for Nemotron…');
+  leo.thinking();
   try {
     const turnId = await streamReply(userMessage, reply, replaceTurnId);
     for (const message of replaced) message.remove();
     completeTurn(prompt, reply, turnId ?? replaceTurnId ?? ++guestTurnId);
+    leo.done();
     transcript.scrollTop = transcript.scrollHeight;
     showStatus('');
     if (activeChat && (firstMessage || replaceTurnId !== undefined)) {
       await refreshChats().catch(error => showStatus(error.message));
     }
   } catch (error) {
+    leo.rest();
     prompt.closest('article').remove();
     reply.closest('article').remove();
     updateConversationLayout();
