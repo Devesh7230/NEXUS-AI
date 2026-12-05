@@ -15,8 +15,12 @@ export function mountSavedChats(api, db, adapter, signedIn, pickFolder = pickPro
   let pickerOpen = false;
   const findChat = db.prepare('SELECT id FROM saved_chats WHERE id = ?');
   const options = db.prepare('SELECT title, pinned, locked FROM saved_chat_options WHERE chat_id = ?');
-  const listTurns = db.prepare('SELECT prompt, reply FROM saved_chat_turns WHERE chat_id = ? AND id > ? ORDER BY id DESC LIMIT ?');
+  const listTurns = db.prepare('SELECT id, prompt, reply FROM saved_chat_turns WHERE chat_id = ? AND id > ? ORDER BY id DESC LIMIT ?');
+  const earlierTurns = db.prepare('SELECT prompt, reply FROM saved_chat_turns WHERE chat_id = ? AND id > ? AND id < ? ORDER BY id DESC LIMIT 20');
+  const findTurn = db.prepare('SELECT id FROM saved_chat_turns WHERE chat_id = ? AND id = ?');
   const saveTurn = db.prepare('INSERT INTO saved_chat_turns (chat_id, prompt, reply) VALUES (?, ?, ?)');
+  const updateTurn = db.prepare('UPDATE saved_chat_turns SET prompt = ?, reply = ? WHERE chat_id = ? AND id = ?');
+  const removeLaterTurns = db.prepare('DELETE FROM saved_chat_turns WHERE chat_id = ? AND id > ?');
   const readProfile = db.prepare('SELECT profile FROM long_term_memory WHERE id = 1');
   const writeProfile = db.prepare(`INSERT INTO long_term_memory (id, profile) VALUES (1, ?)
     ON CONFLICT(id) DO UPDATE SET profile = excluded.profile`);
@@ -41,7 +45,7 @@ export function mountSavedChats(api, db, adapter, signedIn, pickFolder = pickPro
       COALESCE(o.pinned, 0) AS pinned, COALESCE(o.locked, 0) AS locked, p.root
     FROM saved_chats c LEFT JOIN saved_chat_options o ON o.chat_id = c.id
     LEFT JOIN saved_chat_projects p ON p.chat_id = c.id
-    LEFT JOIN saved_chat_turns first
+    JOIN saved_chat_turns first
       ON first.id = (SELECT min(id) FROM saved_chat_turns WHERE chat_id = c.id)
     ORDER BY c.created_at DESC, c.rowid DESC
   `);
@@ -160,19 +164,30 @@ export function mountSavedChats(api, db, adapter, signedIn, pickFolder = pickPro
 
   const stream = chatHandler(adapter, (req, res) => {
     const {id} = req.params;
-    const prompt = req.body?.prompt;
+    const {prompt, replaceTurnId} = req.body ?? {};
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 16000) {
       res.status(400).json({error: 'Enter a message of up to 16,000 characters.'});
       return;
     }
     const memory = profile();
     const project = getProject.get(id);
+    const afterTurn = project?.after_turn ?? 0;
+    if (replaceTurnId !== undefined) {
+      if (!Number.isSafeInteger(replaceTurnId) || !findTurn.get(id, replaceTurnId)) {
+        return void res.status(404).json({error: 'That message is no longer in this chat.'});
+      }
+      if (replaceTurnId <= afterTurn) {
+        return void res.status(409).json({error: 'This message was sent before the current project was attached and cannot be replaced.'});
+      }
+    }
     const notes = Object.entries(memoryFields)
       .filter(([key]) => memory[key])
       .map(([key, label]) => `${label}: ${memory[key]}`);
     const messages = [{role: 'user', content: prompt}];
     let bytes = Buffer.byteLength(JSON.stringify(messages)) + Buffer.byteLength(notes.join('\n'));
-    for (const turn of listTurns.all(id, project?.after_turn ?? 0, 20)) {
+    const context = replaceTurnId === undefined ? listTurns.all(id, afterTurn, 20) :
+      earlierTurns.all(id, afterTurn, replaceTurnId);
+    for (const turn of context) {
       const pair = [{role: 'user', content: turn.prompt}, {role: 'assistant', content: turn.reply}];
       bytes += Buffer.byteLength(JSON.stringify(pair));
       if (bytes > 240 * 1024) break;
@@ -187,7 +202,19 @@ export function mountSavedChats(api, db, adapter, signedIn, pickFolder = pickPro
           current.root_device === project.root_device && current.root_inode === project.root_inode &&
           current.after_turn === project.after_turn;
       }) : adapter,
-      save: reply => saveTurn.run(id, prompt, reply),
+      save(reply) {
+        if (replaceTurnId === undefined) return Number(saveTurn.run(id, prompt, reply).lastInsertRowid);
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          updateTurn.run(prompt, reply, id, replaceTurnId);
+          removeLaterTurns.run(id, replaceTurnId);
+          db.exec('COMMIT');
+          return replaceTurnId;
+        } catch (error) {
+          db.exec('ROLLBACK');
+          throw error;
+        }
+      },
     };
   });
 

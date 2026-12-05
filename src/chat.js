@@ -5,6 +5,8 @@ const input = document.getElementById('composerInput');
 const transcript = document.getElementById('chatTranscript');
 const stage = transcript.parentElement;
 const status = document.getElementById('chatStatus');
+const editDialog = document.getElementById('editMessageDialog');
+const editForm = editDialog.querySelector('form');
 const signIn = document.getElementById('adminSignIn');
 const signOut = document.getElementById('adminSignOut');
 const savedChats = document.getElementById('savedChats');
@@ -28,8 +30,9 @@ const projectToggle = document.getElementById('projectFolderToggle');
 const projectPanel = document.getElementById('projectFolderPanel');
 const projectPick = document.getElementById('pickProjectFolder');
 const projectName = document.getElementById('chatProjectName');
-const history = [];
 const encoder = new TextEncoder();
+let guestTurnId = 0;
+let editingTurn;
 let signedIn = false;
 let activeChat = null;
 let chats = [];
@@ -62,6 +65,9 @@ function setBusy(busy) {
   input.readOnly = busy;
   for (const control of [signIn, signOut, newChat, memory, projectToggle, projectPick, ...sidebar.querySelectorAll('[data-chat-id]')]) {
     control.disabled = busy;
+  }
+  for (const button of transcript.querySelectorAll('[data-message-action]:not([data-message-action="copy"])')) {
+    button.disabled = busy;
   }
   input.dispatchEvent(new Event('input'));
 }
@@ -187,7 +193,11 @@ async function adminRequest(path, method = 'GET', data = {}) {
     body: JSON.stringify(data),
   });
   const json = await response.json();
-  if (!response.ok) throw new Error(json.error);
+  if (!response.ok) {
+    const error = new Error(json.error);
+    error.status = response.status;
+    throw error;
+  }
   return json;
 }
 
@@ -201,7 +211,6 @@ function clearTranscript() {
   transcript.replaceChildren();
   updateConversationLayout();
   input.value = '';
-  history.length = 0;
 }
 
 async function openChat(id, focusComposer = false) {
@@ -217,10 +226,10 @@ async function openChat(id, focusComposer = false) {
   }
   sessionStorage.setItem('nexus-active-chat', id);
   clearTranscript();
-  for (const {prompt, reply} of turns) {
-    addMessage('user', prompt);
-    addMessage('assistant', reply);
+  for (const {id: turnId, prompt, reply} of turns) {
+    completeTurn(addMessage('user', prompt), addMessage('assistant', reply), turnId);
   }
+  transcript.scrollTop = transcript.scrollHeight;
   if (focusComposer) {
     if (!wideLayout.matches) setSidebarExpanded(false);
     input.focus();
@@ -229,15 +238,22 @@ async function openChat(id, focusComposer = false) {
 
 async function createChat(focusComposer = false) {
   const chat = await adminRequest('/chats', 'POST');
-  chats.unshift(chat);
-  renderChats();
   await openChat(chat.id, focusComposer);
 }
 
 async function loadChats() {
   await refreshChats();
   const previous = sessionStorage.getItem('nexus-active-chat');
-  const chat = chats.find(entry => entry.id === previous && !entry.locked) ?? chats.find(entry => !entry.locked);
+  if (previous) {
+    try {
+      await openChat(previous);
+      return;
+    } catch (error) {
+      if (error.status !== 404 && error.status !== 423) throw error;
+      sessionStorage.removeItem('nexus-active-chat');
+    }
+  }
+  const chat = chats.find(entry => !entry.locked);
   if (chat) await openChat(chat.id);
   else await createChat();
 }
@@ -402,10 +418,15 @@ withControls(async () => {
   if (session.signedIn) await loadChats();
 });
 
-function requestBody(userMessage) {
+function requestBody(userMessage, replaceTurnId) {
+  const history = [];
+  for (const message of transcript.querySelectorAll('article[data-turn-id]')) {
+    if (Number(message.dataset.turnId) === replaceTurnId) break;
+    history.push({role: message.dataset.role, content: message.querySelector('p').textContent});
+  }
   const messages = [userMessage];
   let body = JSON.stringify({messages});
-  for (let index = history.length - 2; index >= 0; index -= 2) {
+  for (let index = history.length - 2; index >= Math.max(0, history.length - 40); index -= 2) {
     messages.unshift(history[index], history[index + 1]);
     const candidate = JSON.stringify({messages});
     if (encoder.encode(candidate).length > 240 * 1024) break;
@@ -421,29 +442,57 @@ function showStatus(text) {
 
 function addMessage(role, text = '') {
   const message = document.createElement('article');
+  const bubble = document.createElement('div');
+  bubble.className = 'chat-message-bubble';
   message.dataset.role = role;
   if (role === 'assistant') {
     const heading = document.createElement('strong');
     heading.textContent = 'Nemotron';
-    message.append(heading);
+    bubble.append(heading);
   } else {
     message.setAttribute('aria-label', 'You');
   }
   const body = document.createElement('p');
   body.textContent = text;
-  message.append(body);
+  bubble.append(body);
+  message.append(bubble);
   transcript.append(message);
   updateConversationLayout();
   transcript.scrollTop = transcript.scrollHeight;
   return body;
 }
 
-async function streamReply(userMessage, reply) {
+const messageIcons = {
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  edit: '<path d="m14 6 4 4M4 20l4-1 11-11a2.8 2.8 0 0 0-4-4L4 15z"/>',
+  retry: '<path d="M20 5v5h-5M4 19v-5h5M5 10a7 7 0 0 1 12-4l3 4M4 14l3 4a7 7 0 0 0 12-4"/>',
+};
+
+function completeTurn(prompt, reply, id) {
+  for (const [body, action] of [[prompt, 'edit'], [reply, 'retry']]) {
+    const message = body.closest('article');
+    message.dataset.turnId = id;
+    const tools = document.createElement('div');
+    tools.className = 'message-tools';
+    for (const [name, label] of [['copy', 'Copy message'], [action, action === 'edit' ? 'Edit message' : 'Retry reply']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.messageAction = name;
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      button.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${messageIcons[name]}</svg>`;
+      tools.append(button);
+    }
+    message.append(tools);
+  }
+}
+
+async function streamReply(userMessage, reply, replaceTurnId) {
   const endpoint = activeChat ? `/api/admin/chats/${activeChat}/messages` : '/api/chat';
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: activeChat ? JSON.stringify({prompt: userMessage.content}) : requestBody(userMessage),
+    body: activeChat ? JSON.stringify({prompt: userMessage.content, replaceTurnId}) : requestBody(userMessage, replaceTurnId),
   });
   const contentType = response.headers.get('content-type') ?? '';
   if (!response.ok && contentType.includes('application/json')) {
@@ -462,7 +511,7 @@ async function streamReply(userMessage, reply) {
     for (const line of lines) {
       const event = JSON.parse(line);
       if (event.error) throw new Error(event.error);
-      if (event.done) return text;
+      if (event.done) return event.turnId;
       const follow = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 32;
       text += event.text;
       reply.textContent = text;
@@ -472,34 +521,76 @@ async function streamReply(userMessage, reply) {
   throw new Error('The response ended before completion.');
 }
 
-form.addEventListener('chat:submit', async ({detail}) => {
+async function submitMessage(text, replaceTurnId) {
+  if (form.dataset.busy === 'true') return;
   if (signedIn && !activeChat) {
     showStatus('Open or create a saved chat first.');
     return;
   }
   setBusy(true);
   const firstMessage = transcript.childElementCount === 0;
-  const userMessage = {role: 'user', content: detail.text};
+  const userMessage = {role: 'user', content: text};
+  const replaced = replaceTurnId === undefined ? [] : [...transcript.querySelectorAll('article[data-turn-id]')]
+    .filter(message => Number(message.dataset.turnId) >= replaceTurnId);
   const prompt = addMessage('user', userMessage.content);
   const reply = addMessage('assistant');
   showStatus('Waiting for Nemotron…');
   try {
-    const content = await streamReply(userMessage, reply);
-    if (!activeChat) {
-      history.push(userMessage, {role: 'assistant', content});
-      if (history.length > 40) history.splice(0, history.length - 40);
-    }
+    const turnId = await streamReply(userMessage, reply, replaceTurnId);
+    for (const message of replaced) message.remove();
+    completeTurn(prompt, reply, turnId ?? replaceTurnId ?? ++guestTurnId);
+    transcript.scrollTop = transcript.scrollHeight;
     showStatus('');
-    if (activeChat && firstMessage) await refreshChats().catch(error => showStatus(error.message));
-  } catch (error) {
-    if (activeChat || !reply.textContent) {
-      prompt.parentElement.remove();
-      reply.parentElement.remove();
-      updateConversationLayout();
+    if (activeChat && (firstMessage || replaceTurnId !== undefined)) {
+      await refreshChats().catch(error => showStatus(error.message));
     }
-    if (!input.value) input.value = userMessage.content;
+  } catch (error) {
+    prompt.closest('article').remove();
+    reply.closest('article').remove();
+    updateConversationLayout();
+    if (replaceTurnId === undefined && !input.value) input.value = userMessage.content;
     showStatus(error.message);
   } finally {
     setBusy(false);
   }
+}
+
+form.addEventListener('chat:submit', ({detail}) => submitMessage(detail.text));
+
+transcript.addEventListener('click', async event => {
+  const button = event.target.closest('[data-message-action]');
+  if (!button) return;
+  const message = button.closest('article');
+  const {messageAction} = button.dataset;
+  if (messageAction === 'copy') {
+    try {
+      await navigator.clipboard.writeText(message.querySelector('p').textContent);
+      if (!form.dataset.busy) showStatus('Message copied.');
+    } catch {
+      if (!form.dataset.busy) showStatus('Could not copy the message.');
+    }
+    return;
+  }
+  if (form.dataset.busy) return;
+  const id = Number(message.dataset.turnId);
+  const pair = [...transcript.querySelectorAll(`article[data-turn-id="${id}"]`)];
+  const text = pair[0].querySelector('p').textContent;
+  const hasLaterMessages = Boolean(pair[1].nextElementSibling);
+  if (messageAction === 'edit') {
+    editingTurn = id;
+    editForm.elements.prompt.value = text;
+    document.getElementById('editMessageNote').hidden = !hasLaterMessages;
+    editDialog.showModal();
+  } else if (!hasLaterMessages || window.confirm('Retry this reply? Later messages will be removed once the new reply finishes.')) {
+    submitMessage(text, id);
+  }
+});
+
+editForm.querySelector('[data-close]').addEventListener('click', () => editDialog.close());
+editForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const text = editForm.elements.prompt.value.trim();
+  if (!text) return;
+  editDialog.close();
+  submitMessage(text, editingTurn);
 });

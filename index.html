@@ -906,6 +906,17 @@
       <button type="button" data-action="delete">Delete</button>
     </div>
     <main class="stage">
+      <dialog id="editMessageDialog" class="chat-dialog" aria-labelledby="editMessageHeading">
+        <form>
+          <h2 id="editMessageHeading">Edit message</h2>
+          <label>Message <textarea name="prompt" rows="5" maxlength="16000" required></textarea></label>
+          <p id="editMessageNote" hidden>Sending this edit replaces the messages that follow it when the new reply finishes.</p>
+          <div class="chat-controls">
+            <button type="submit">Send edit</button>
+            <button type="button" data-close>Cancel</button>
+          </div>
+        </form>
+      </dialog>
       <header class="masthead">
         <div class="avatar" aria-hidden="true"></div>
         <h1 class="greeting" id="greeting">Good morning, Rosalie</h1>

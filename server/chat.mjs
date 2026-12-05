@@ -29,15 +29,16 @@ export function chatHandler(adapter, prepareChat) {
         res.write(JSON.stringify({text}) + '\n');
       }
       if (disconnect.signal.aborted) return;
+      let turnId;
       if (chat.save) {
         try {
-          chat.save(reply);
+          turnId = chat.save(reply);
         } catch {
           res.end(JSON.stringify({error: 'The reply finished, but the turn could not be saved locally.'}) + '\n');
           return;
         }
       }
-      res.end('{"done":true}\n');
+      res.end(JSON.stringify({done: true, turnId}) + '\n');
     } catch (error) {
       if (disconnect.signal.aborted) return;
       const safe = error instanceof ProviderError ? error : new ProviderError('connection_failed');
