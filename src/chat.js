@@ -5,6 +5,7 @@ const input = document.getElementById('composerInput');
 const transcript = document.getElementById('chatTranscript');
 const stage = transcript.parentElement;
 const status = document.getElementById('chatStatus');
+const greeting = document.getElementById('greeting');
 const editForm = document.getElementById('editMessageTemplate').content.firstElementChild.cloneNode(true);
 const signIn = document.getElementById('adminSignIn');
 const signOut = document.getElementById('adminSignOut');
@@ -115,8 +116,21 @@ projectPick.addEventListener('click', () => {
   }).then(() => projectToggle.focus());
 });
 
+function updateGreeting() {
+  const name = signedIn ? 'Devesh' : 'Guest';
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 12) greeting.textContent = `Good morning, ${name}`;
+  else if (hour >= 12 && hour < 17) greeting.textContent = `Good afternoon, ${name}`;
+  else if (hour >= 17 && hour < 22) greeting.textContent = `Good evening, ${name}`;
+  else greeting.textContent = `Still up, ${name}?`;
+}
+
+updateGreeting();
+setInterval(updateGreeting, 60000);
+
 function setSignedIn(value) {
   signedIn = value;
+  updateGreeting();
   signIn.hidden = value;
   historyStatus.hidden = value;
   for (const control of [newChat, sidebarProfile]) control.hidden = !value;
