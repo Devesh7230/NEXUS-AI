@@ -6,11 +6,13 @@ import {loadEnv} from 'vite';
 import {adminSession} from './admin.mjs';
 import {mountSavedChats} from './saved-chats.mjs';
 import {openStorage} from './storage.mjs';
+import {createWebSearch} from './web-search.mjs';
 
 export function createChatApi(mode, root, httpServer) {
   const api = express();
   api.disable('x-powered-by');
   const adapter = createNvidiaProvider(loadConfig(mode, root));
+  const webSearch = createWebSearch(loadEnv(mode, root, 'NEXUS_WEB_').NEXUS_WEB_SEARCH_ENABLED === 'true');
   const db = openStorage(root);
   httpServer?.once('close', () => db.close());
   const admin = adminSession(loadEnv(mode, root, 'NEXUS_ADMIN_'), db);
@@ -27,7 +29,7 @@ export function createChatApi(mode, root, httpServer) {
     }
     next();
   }
-  api.post('/api/chat', localRequest, express.json({limit: '256kb'}), chatHandler(adapter));
+  api.post('/api/chat', localRequest, express.json({limit: '256kb'}), chatHandler(adapter, undefined, webSearch));
 
   api.use('/api/admin', localRequest, express.json({limit: '128kb'}), (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -51,7 +53,7 @@ export function createChatApi(mode, root, httpServer) {
     saveNotepad.run(body);
     res.json({saved: true});
   });
-  mountSavedChats(api, db, adapter, admin.signedIn, undefined, admin.verifyPassword);
+  mountSavedChats(api, db, adapter, admin.signedIn, undefined, admin.verifyPassword, webSearch);
 
   api.use(['/api/chat', '/api/admin'], (error, _req, res, next) => {
     if (res.headersSent) return next(error);

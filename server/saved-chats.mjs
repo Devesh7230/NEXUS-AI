@@ -10,7 +10,7 @@ const memoryFields = {
   personality: 'AI personality', prompt: 'Standing instructions',
 };
 
-export function mountSavedChats(api, db, adapter, signedIn, pickFolder = pickProjectFolder, verifyPassword) {
+export function mountSavedChats(api, db, adapter, signedIn, pickFolder = pickProjectFolder, verifyPassword, webSearch) {
   const active = new Set();
   let pickerOpen = false;
   const findChat = db.prepare('SELECT id FROM saved_chats WHERE id = ?');
@@ -221,6 +221,7 @@ export function mountSavedChats(api, db, adapter, signedIn, pickFolder = pickPro
     if (notes.length) messages.unshift({role: 'system', content: 'Use this saved profile when relevant.\n' + notes.join('\n')});
     return {
       messages,
+      projectAttached: Boolean(project),
       adapter: project ? withProjectInspection(adapter, project, () => {
         const current = getProject.get(id);
         return signedIn(req) && current?.root === project.root &&
@@ -244,7 +245,7 @@ export function mountSavedChats(api, db, adapter, signedIn, pickFolder = pickPro
         }
       },
     };
-  });
+  }, webSearch);
 
   api.post('/api/admin/chats/:id/messages', requireUnlocked, async (req, res) => {
     const {id} = req.params;

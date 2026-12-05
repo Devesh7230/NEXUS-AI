@@ -1,6 +1,6 @@
 import {logProviderError, ProviderError} from './provider-errors.mjs';
 
-export function chatHandler(adapter, prepareChat) {
+export function chatHandler(adapter, prepareChat, webSearch) {
   return async (req, res) => {
     const {messages} = req.body ?? {};
     if (!prepareChat && (!Array.isArray(messages) || messages.length < 1 || messages.length > 41 ||
@@ -17,8 +17,12 @@ export function chatHandler(adapter, prepareChat) {
         messages: messages.map(({role, content}) => ({role, content})),
       };
       if (!chat) return;
+      const selectedAdapter = chat.adapter ?? adapter;
+      const stream = webSearch
+        ? options => webSearch(selectedAdapter, chat.messages, options, chat.projectAttached)
+        : options => selectedAdapter.stream(chat.messages, options);
       let reply = '';
-      for await (const text of (chat.adapter ?? adapter).stream(chat.messages, {
+      for await (const text of stream({
         signal: disconnect.signal,
         onStreamStart() {
           res.set({'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store'});
