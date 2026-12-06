@@ -20,8 +20,8 @@ async function* readEvents(body) {
       if (data) yield data;
     }
   }
-  // Some gateways close immediately after the final SSE marker.
-  if (eventData(pending + decoder.decode()).trim() === '[DONE]') yield '[DONE]';
+  const finalEvent = eventData(pending + decoder.decode());
+  if (finalEvent) yield finalEvent;
 }
 
 export function createNvidiaProvider(config, request = fetch) {
@@ -29,7 +29,7 @@ export function createNvidiaProvider(config, request = fetch) {
 
   const adapter = {
     provider,
-    async *stream(messages, {signal, onStreamStart, tools, onToolCalls, enableThinking = model.enableThinking} = {}) {
+    async *stream(messages, {signal, onStreamStart, tools, onToolCalls, enableThinking = model.enableThinking, minOutputTokens = 0} = {}) {
       const key = getNvidiaApiKey();
       if (!key) throw new ProviderError('credentials_missing');
       const timeout = AbortSignal.timeout(provider.timeoutMs);
@@ -53,7 +53,7 @@ export function createNvidiaProvider(config, request = fetch) {
           redirect: 'error',
           body: JSON.stringify({
             model: model.id, messages: requestMessages,
-            max_tokens: model.maxTokens, stream: true,
+            max_tokens: Math.max(model.maxTokens, minOutputTokens), stream: true,
             ...(tools ? {tools, tool_choice: 'auto'} : {}),
             chat_template_kwargs: {
               enable_thinking: enableThinking,
@@ -74,25 +74,12 @@ export function createNvidiaProvider(config, request = fetch) {
         isStreaming = true;
         onStreamStart?.();
         let receivedContent = false;
-        let outputLimited = false;
         const calls = new Map();
         for await (const data of readEvents(upstream.body)) {
-          if (data.trim() === '[DONE]') {
-            if (outputLimited) throw new ProviderError('output_limit', status);
-            if (calls.size) {
-              const result = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
-              if (result.some(call => !/^[\w-]{1,160}$/.test(call.id) || !/^\w{1,80}$/.test(call.function.name)) ||
-                  new Set(result.map(call => call.id)).size !== result.length) break;
-              onToolCalls(result);
-              return;
-            }
-            if (receivedContent) return;
-            break;
-          }
-          const event = JSON.parse(data);
-          if (event.error) break;
-          const choice = event.choices?.[0];
-          outputLimited ||= choice?.finish_reason === 'length';
+          const done = data.trim() === '[DONE]';
+          const event = done ? null : JSON.parse(data);
+          if (event?.error) break;
+          const choice = event?.choices?.[0];
           for (const part of onToolCalls ? choice?.delta?.tool_calls ?? [] : []) {
             if (!Number.isInteger(part.index) || part.index < 0 || part.index >= 12) throw Error('Invalid tool call index');
             const call = calls.get(part.index) ?? {id: '', type: 'function', function: {name: '', arguments: ''}};
@@ -105,11 +92,25 @@ export function createNvidiaProvider(config, request = fetch) {
             calls.set(part.index, call);
           }
           const text = choice?.delta?.content;
-          if (typeof text !== 'string' || !text) continue;
-          receivedContent ||= Boolean(text.trim());
-          yield text;
+          if (typeof text === 'string' && text) {
+            receivedContent ||= Boolean(text.trim());
+            yield text;
+          }
+          const finish = choice?.finish_reason;
+          if (finish === 'length') throw new ProviderError('output_limit', status);
+          if (done || finish === 'stop' || finish === 'tool_calls') {
+            if (calls.size) {
+              const result = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
+              if (result.some(call => !/^[\w-]{1,160}$/.test(call.id) || !/^\w{1,80}$/.test(call.function.name)) ||
+                  new Set(result.map(call => call.id)).size !== result.length) break;
+              onToolCalls(result);
+              return;
+            }
+            if (receivedContent && finish !== 'tool_calls') return;
+            break;
+          }
         }
-        throw new ProviderError(outputLimited ? 'output_limit' : 'invalid_stream', status);
+        throw new ProviderError('invalid_stream', status);
       } catch (error) {
         if (error instanceof ProviderError) throw error;
         const code = timeout.aborted ? 'timed_out' : isStreaming ? 'invalid_stream' : 'connection_failed';

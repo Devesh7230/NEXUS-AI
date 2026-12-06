@@ -81,7 +81,7 @@ body:has(.stage.has-conversation) :is(.tweaks-opener, .tweaks-panel, .tweaks-too
     pointer-events: none;
   }
 }
-.message-tools button {
+.message-tools :is(button, summary) {
   display: grid;
   place-items: center;
   width: 28px;
@@ -93,9 +93,29 @@ body:has(.stage.has-conversation) :is(.tweaks-opener, .tweaks-panel, .tweaks-too
   color: #b7bfd2;
   cursor: pointer;
 }
-.message-tools button:hover { background: rgb(160 186 255 / 15%); color: #f1f2f6; }
-.message-tools button:focus-visible { outline: 2px solid #a0baff; }
+.message-tools :is(button, summary):hover,
+.message-sources[open] summary { background: rgb(160 186 255 / 15%); color: #f1f2f6; }
+.message-tools :is(button, summary):focus-visible,
+.message-source-list a:focus-visible { outline: 2px solid #a0baff; }
 .message-tools button:disabled { opacity: 0.45; cursor: default; }
+
+.message-tools > button { flex-shrink: 0; }
+.message-sources { min-width: 0; }
+.message-sources summary { list-style: none; font-size: 16px; line-height: 1; }
+.message-sources summary::-webkit-details-marker { display: none; }
+.message-source-list {
+  margin: 4px 0 0;
+  padding: 8px 12px 8px 32px;
+  border: 1px solid rgb(255 255 255 / 11%);
+  border-radius: 8px;
+  background: rgb(19 22 31 / 95%);
+  color: #b7bfd2;
+  font-size: 13px;
+  line-height: 1.5;
+  list-style: decimal;
+}
+.message-source-list li + li { margin-top: 6px; }
+.message-source-list a { color: #bcd0ff; text-decoration: underline; }
 
 #chatTranscript article[data-editing] {
   width: 100%;

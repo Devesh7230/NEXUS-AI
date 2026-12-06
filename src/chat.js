@@ -584,7 +584,8 @@ function requestBody(userMessage, replaceTurnId) {
   const history = [];
   for (const message of transcript.querySelectorAll('article[data-turn-id]')) {
     if (Number(message.dataset.turnId) === replaceTurnId) break;
-    history.push({role: message.dataset.role, content: message.querySelector('p').textContent});
+    const body = message.querySelector('p');
+    history.push({role: message.dataset.role, content: body.textContent + (body.dataset.sourceFooter ?? '')});
   }
   const messages = [userMessage];
   let body = JSON.stringify({messages});
@@ -630,6 +631,40 @@ const messageIcons = {
   retry: '<path d="M20 5v5h-5M4 19v-5h5M5 10a7 7 0 0 1 12-4l3 4M4 14l3 4a7 7 0 0 0 12-4"/>',
 };
 
+function addSources(body, tools) {
+  const text = body.textContent;
+  const footer = /\n\nSources\n(\[1\] \S+(?:\n\[\d+\] \S+){0,4})\s*$/.exec(text);
+  if (!footer) return;
+
+  const list = document.createElement('ol');
+  list.className = 'message-source-list';
+  for (const [index, line] of footer[1].split('\n').entries()) {
+    const prefix = `[${index + 1}] `;
+    if (!line.startsWith(prefix)) return;
+    const url = URL.parse(line.slice(prefix.length));
+    if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) return;
+    const link = document.createElement('a');
+    link.href = url.href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = url.href;
+    const item = document.createElement('li');
+    item.append(link);
+    list.append(item);
+  }
+
+  const sources = document.createElement('details');
+  sources.className = 'message-sources';
+  const toggle = document.createElement('summary');
+  toggle.textContent = '@';
+  toggle.title = 'Sources';
+  toggle.setAttribute('aria-label', 'Sources for this reply');
+  sources.append(toggle, list);
+  tools.append(sources);
+  body.dataset.sourceFooter = footer[0];
+  body.textContent = text.slice(0, footer.index);
+}
+
 function completeTurn(prompt, reply, id) {
   for (const [body, action] of [[prompt, 'edit'], [reply, 'retry']]) {
     const message = body.closest('article');
@@ -645,6 +680,7 @@ function completeTurn(prompt, reply, id) {
       button.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${messageIcons[name]}</svg>`;
       tools.append(button);
     }
+    if (action === 'retry') addSources(body, tools);
     message.append(tools);
   }
 }
@@ -674,6 +710,10 @@ async function streamReply(userMessage, reply, replaceTurnId) {
       const event = JSON.parse(line);
       if (event.error) throw new Error(event.error);
       if (event.done) return event.turnId;
+      if (event.progress) {
+        showStatus(event.progress);
+        continue;
+      }
       const follow = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 32;
       text += event.text;
       reply.textContent = text;
@@ -731,7 +771,8 @@ transcript.addEventListener('click', async event => {
   const {messageAction} = button.dataset;
   if (messageAction === 'copy') {
     try {
-      await navigator.clipboard.writeText(message.querySelector('p').textContent);
+      const body = message.querySelector('p');
+      await navigator.clipboard.writeText(body.textContent + (body.dataset.sourceFooter ?? ''));
       if (!form.dataset.busy) showStatus('Message copied.');
     } catch {
       if (!form.dataset.busy) showStatus('Could not copy the message.');

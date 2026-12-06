@@ -22,11 +22,17 @@ export function chatHandler(adapter, prepareChat, webSearch) {
         ? options => webSearch(selectedAdapter, chat.messages, options, chat.projectAttached)
         : options => selectedAdapter.stream(chat.messages, options);
       let reply = '';
+      function startStream() {
+        if (res.headersSent) return;
+        res.set({'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store'});
+        res.flushHeaders();
+      }
       for await (const text of stream({
         signal: disconnect.signal,
-        onStreamStart() {
-          res.set({'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store'});
-          res.flushHeaders();
+        onStreamStart: startStream,
+        onProgress(progress) {
+          startStream();
+          res.write(JSON.stringify({progress}) + '\n');
         },
       })) {
         if (chat.save) reply += text;
