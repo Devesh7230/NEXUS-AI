@@ -521,6 +521,12 @@ body:has(.stage.has-conversation) :is(.tweaks-opener, .tweaks-panel, .tweaks-too
   padding: 5px 8px;
   color: #b9cdff;
 }
+.account-settings-content nav a {
+  display: block;
+  padding: 5px 8px;
+  color: #b9cdff;
+  text-decoration: underline;
+}
 .account-settings form { flex: 1; min-width: 0; }
 .account-settings-fields:not([hidden]) { display: grid; gap: 10px; }
 .account-settings :is(input, textarea) { width: 100%; }

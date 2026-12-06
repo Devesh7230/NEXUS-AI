@@ -25,13 +25,13 @@ async function* readEvents(body) {
 }
 
 export function createNvidiaProvider(config, request = fetch) {
-  const {provider, model, getNvidiaApiKey} = config;
+  const {provider, model, getApiKey} = config;
 
   const adapter = {
     provider,
     async *stream(messages, {signal, onStreamStart, tools, onToolCalls, enableThinking = model.enableThinking, minOutputTokens = 0} = {}) {
-      const key = getNvidiaApiKey();
-      if (!key) throw new ProviderError('credentials_missing');
+      const key = getApiKey();
+      if (!key) throw new ProviderError(provider.id === 'fcc' ? 'fcc_credentials_missing' : 'credentials_missing');
       const timeout = AbortSignal.timeout(provider.timeoutMs);
       const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
       let status = null;
@@ -55,10 +55,10 @@ export function createNvidiaProvider(config, request = fetch) {
             model: model.id, messages: requestMessages,
             max_tokens: Math.max(model.maxTokens, minOutputTokens), stream: true,
             ...(tools ? {tools, tool_choice: 'auto'} : {}),
-            chat_template_kwargs: {
+            ...(provider.id === 'nvidia-build' ? {chat_template_kwargs: {
               enable_thinking: enableThinking,
               ...(tools && enableThinking ? {force_nonempty_content: true} : {}),
-            },
+            }} : {}),
           }),
           signal: requestSignal,
         });

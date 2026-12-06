@@ -2,7 +2,13 @@ import {loadEnv} from 'vite';
 
 export function loadConfig(mode, root = process.cwd()) {
   const env = loadEnv(mode, root, 'NVIDIA_');
-  const apiKey = env.NVIDIA_API_KEY ?? '';
+  const fcc = loadEnv(mode, root, 'NEXUS_FCC_');
+  const fccEnabled = fcc.NEXUS_FCC_ENABLED ?? 'false';
+  if (!['true', 'false'].includes(fccEnabled)) {
+    throw new Error('NEXUS_FCC_ENABLED must be true or false.');
+  }
+  const useFcc = fccEnabled === 'true';
+  const apiKey = (useFcc ? fcc.NEXUS_FCC_PROXY_TOKEN : env.NVIDIA_API_KEY) ?? '';
   const maxTokens = Number(env.NVIDIA_MAX_TOKENS ?? 4096);
   const thinking = env.NVIDIA_ENABLE_THINKING ?? 'true';
 
@@ -13,20 +19,21 @@ export function loadConfig(mode, root = process.cwd()) {
     throw new Error('NVIDIA_ENABLE_THINKING must be true or false.');
   }
   if (apiKey && !/^[!-~]+$/.test(apiKey)) {
-    throw new Error('NVIDIA_API_KEY must contain only printable non-space ASCII characters.');
+    throw new Error('The configured chat credential must contain only printable non-space ASCII characters.');
   }
 
   return Object.freeze({
     provider: Object.freeze({
-      id: 'nvidia-build',
-      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      id: useFcc ? 'fcc' : 'nvidia-build',
+      baseUrl: useFcc ? 'http://127.0.0.1:8082/v1' : 'https://integrate.api.nvidia.com/v1',
       timeoutMs: 180_000,
     }),
     model: Object.freeze({
-      id: 'nvidia/nemotron-3-ultra-550b-a55b',
+      id: useFcc ? (fcc.NEXUS_FCC_MODEL?.trim() || 'nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b')
+        : 'nvidia/nemotron-3-ultra-550b-a55b',
       maxTokens,
       enableThinking: thinking === 'true',
     }),
-    getNvidiaApiKey: () => apiKey,
+    getApiKey: () => apiKey,
   });
 }
